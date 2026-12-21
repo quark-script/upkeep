@@ -135,8 +135,7 @@ export function unhideExercise(id: string): void {
 
 /** Turn a name into a slug id, e.g. "Preacher Curl" -> "custom:preacher-curl". */
 function slugId(name: string): string {
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  return `custom:${slug || Date.now()}`
+  return `custom:${normalise(name).replaceAll(' ', '-') || Date.now()}`
 }
 
 /**
