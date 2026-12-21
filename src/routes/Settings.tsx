@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import {
   Trash2, ChevronRight, FileJson, FileText, ClipboardList,
   Save, Upload, Dumbbell, Apple, History, AlertTriangle,

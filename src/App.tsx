@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react'
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router'
 import { Sidebar, BottomBar } from './components/Navigation'
 import ErrorScreen from './components/ErrorScreen'
 import Today from './routes/Today'

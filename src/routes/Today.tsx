@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { Moon, AlertTriangle, ArrowRight, Dumbbell, History as HistoryIcon, Settings as SettingsIcon, ChevronRight } from 'lucide-react'
 import { format, startOfWeek, eachDayOfInterval, endOfWeek } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'

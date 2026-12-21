@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom'
+import { NavLink } from 'react-router'
 import { Sun, Dumbbell, TrendingUp, CheckSquare, History, Settings } from 'lucide-react'
 
 // Primary surfaces, shown in the mobile bottom bar (5 = clean max).

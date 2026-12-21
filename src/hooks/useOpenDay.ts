@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { useLogDate } from '../lib/dateContext'
 import { KEYS, writeJSON } from '../lib/storage'
 import type { DayPart } from '../lib/types'

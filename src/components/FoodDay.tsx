@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { X, Pencil } from 'lucide-react'
 import { useToast } from '../lib/toast'
 import { useLocalStorage } from '../hooks/useLocalStorage'

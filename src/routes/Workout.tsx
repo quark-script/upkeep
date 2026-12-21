@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { format } from 'date-fns'
 import { ArrowRight, Plus, StickyNote, Trash2 } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
