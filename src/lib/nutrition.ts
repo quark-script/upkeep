@@ -68,11 +68,7 @@ export function recentFoods(days = 30): Food[] {
     .sort((a, b) => b.lastUsedAt! - a.lastUsedAt!)
 }
 
-/**
- * Local search across tiers 1-3 (recent, user foods, seed). Tier 4,
- * OpenFoodFacts, is deliberately NOT here: it is async, rate limited, and must
- * never delay local results. The UI calls it separately and appends.
- */
+/** Your foods and the built-in ones that match, best first. */
 export function searchFoods(query: string, limit = 30): Food[] {
   const q = norm(query)
   const all = resolveFoods()

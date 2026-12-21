@@ -106,7 +106,7 @@ export interface ProteinItem {
 
 // ─── Nutrition ──────────────────────────────────────────────────────────
 
-export type FoodSource = 'seed' | 'custom' | 'off'
+export type FoodSource = 'seed' | 'custom'
 
 export type MealSlot = 'breakfast' | 'lunch' | 'snack' | 'dinner'
 
@@ -137,7 +137,6 @@ export interface Food {
   defaultServingId: string
   liquid?: boolean           // label servings in ml
   source: FoodSource
-  barcode?: string           // reserved for a future scanner
   aliases?: string[]
   needsReview?: boolean      // migrated with estimated or missing macros
   createdAt: number

@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Plus, Minus, ChevronLeft, AlertTriangle } from 'lucide-react'
 import {
-  searchFoods, recentFoods, macrosFor, saveFood, userFoods, foodById,
+  searchFoods, recentFoods, macrosFor, saveFood, foodById,
   MEAL_SLOTS, SLOT_LABELS, slotForNow,
 } from '../lib/nutrition'
-import { searchOFF, offStatus } from '../lib/off'
 import { newId } from '../lib/id'
 import type { Food, FoodEntry, Macros, MealSlot, Serving } from '../lib/types'
 import { Btn, Pill, SearchField, fieldClass } from './ui'
@@ -17,16 +16,6 @@ interface Props {
   editing?: FoodEntry | null
   onAdd: (entry: FoodEntry) => void
   onClose: () => void
-}
-
-const OFF_NOTES: Record<ReturnType<typeof offStatus>, string> = {
-  ready: '',
-  offline: 'Offline: searching your foods only.',
-  throttled: 'Packaged search paused for a minute.',
-  // Tier 4 is CORS-blocked from a browser, so there is nothing useful to say
-  // about it during a normal search: the empty-result line already tells the
-  // user what to do next.
-  unsupported: '',
 }
 
 /** The four numbers, in the order everyone reads them. */
@@ -171,9 +160,6 @@ function QuantityStep({ food, initial, defaultSlot, onConfirm, onBack }: {
       <Btn
         fullWidth
         onClick={() => {
-          // Copy-on-select: an OpenFoodFacts result only works offline once it
-          // lives in the user's own library.
-          if (food.source === 'off' && !userFoods().some(f => f.id === food.id)) saveFood(food)
           onConfirm({
             id: initial?.id ?? newId(),
             foodId: food.id,
@@ -309,21 +295,9 @@ export function FoodSheet({ slot, editing, onAdd, onClose }: Props) {
   // Editing skips the search: the food is known, only the portion is in question.
   const [picked, setPicked] = useState<Food | null>(() => (editing && foodById(editing.foodId)) ?? null)
   const [creating, setCreating] = useState(false)
-  const [offResults, setOffResults] = useState<Food[]>([])
 
   const local = useMemo(() => (query.trim() ? searchFoods(query) : []), [query])
   const recent = useMemo(() => (query.trim() ? [] : recentFoods().slice(0, 12)), [query])
-  const status = offStatus()
-
-  // Tier 4 is additive and must never delay the local tiers: debounced, aborted
-  // on every keystroke, and only when local results are thin.
-  useEffect(() => {
-    setOffResults([])
-    if (query.trim().length < 3 || local.length >= 5) return
-    const ctrl = new AbortController()
-    const t = setTimeout(() => { searchOFF(query, ctrl.signal).then(setOffResults) }, 500)
-    return () => { clearTimeout(t); ctrl.abort() }
-  }, [query, local.length])
 
   const title = picked ? 'Portion' : creating ? 'New food' : editing ? 'Edit entry' : 'Add food'
 
@@ -398,37 +372,7 @@ export function FoodSheet({ slot, editing, onAdd, onClose }: Props) {
 
             {query.trim().length > 0 && local.length === 0 && (
               <p className="text-center font-sans text-[13px] text-text-dim py-6">
-                {status === 'unsupported'
-                  ? 'Nothing matched. Create it below and it stays in your library.'
-                  : OFF_NOTES[status] || 'Nothing matched. Create it below and it stays in your library.'}
-              </p>
-            )}
-
-            {offResults.length > 0 && (
-              <>
-                <p className="font-mono text-[11px] text-text-faint uppercase tracking-[0.08em] px-2.5 pt-3 pb-2">
-                  Packaged foods
-                </p>
-                {offResults.map(f => (
-                  <button
-                    key={f.id}
-                    onClick={() => setPicked(f)}
-                    className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-card text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset transition-colors"
-                  >
-                    <Plus size={14} strokeWidth={2} className="text-text-faint shrink-0" />
-                    <span className="flex-1 min-w-0">
-                      <span className="font-sans text-[14px] text-text font-medium block truncate">{f.name}</span>
-                      {f.brand && <span className="font-sans text-[11.5px] text-text-dim block truncate">{f.brand}</span>}
-                    </span>
-                    <Pill color="dim">OFF</Pill>
-                  </button>
-                ))}
-              </>
-            )}
-
-            {query.trim().length >= 3 && local.length > 0 && offResults.length === 0 && status === 'offline' && (
-              <p className="font-sans text-[11.5px] text-text-faint leading-[16px] px-2.5 pt-3">
-                {OFF_NOTES.offline}
+                Nothing matched. Create it below and it stays in your library.
               </p>
             )}
           </div>
