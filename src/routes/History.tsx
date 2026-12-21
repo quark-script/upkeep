@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useReducer, useState } from 'react'
 import { format } from 'date-fns'
 import { Apple, ArrowRight, ChevronRight, Dumbbell, Moon, Pill, Sparkles, StickyNote, type LucideIcon } from 'lucide-react'
 import { useOpenDay } from '../hooks/useOpenDay'
@@ -6,6 +6,7 @@ import { parseKey } from '../lib/date'
 import { useLogDate } from '../lib/dateContext'
 import { loggedDays, type LoggedDay } from '../lib/history'
 import { exerciseName, formatSet, logUnit, topSet } from '../lib/stats'
+import { subscribe } from '../lib/storage'
 import type { DayPart, Session } from '../lib/types'
 import { Btn, Card, EmptyState, PageTitle, SectionLabel } from '../components/ui'
 
@@ -121,7 +122,11 @@ export default function History() {
   const [limit, setLimit] = useState(PAGE)
   const [open, setOpen] = useState<string | null>(null)
 
-  const { days, more } = useMemo(() => loggedDays(limit), [limit])
+  // An Undo offered on another screen can still be tapped here.
+  const [changes, changed] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => subscribe(changed), [])
+
+  const { days, more } = useMemo(() => loggedDays(limit), [limit, changes])
   const months = [...new Set(days.map(d => d.date.slice(0, 7)))]
 
   return (

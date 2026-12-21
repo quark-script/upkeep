@@ -399,8 +399,8 @@ export default function Settings() {
             >
               <p className="font-sans text-[14px] text-danger font-medium">Replace everything</p>
               <p className="font-sans text-[12px] text-text-dim leading-[17px] mt-0.5">
-                Wipes current data first, then restores the backup exactly as saved. If you're signed
-                in, the cloud copy is replaced too.
+                Puts the backup in place of what's here, exactly as it was saved. If you're signed in,
+                the cloud copy is replaced too.
               </p>
             </button>
           </div>
