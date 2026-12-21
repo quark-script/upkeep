@@ -1,7 +1,7 @@
 import { EXERCISES } from './data'
 import { KEYS, readJSON, writeJSON } from './storage'
 import { normaliseName as normalise, sameName } from './text'
-import type { Exercise, ExercisePrefs, DayPlan, WorkoutType } from './types'
+import type { Exercise, ExercisePrefs, DayPlan, Session, WorkoutType } from './types'
 
 /** Re-exported so existing importers keep working; the rule lives in `./text`. */
 export { normaliseName } from './text'
@@ -234,15 +234,14 @@ function streaks(): Record<string, number> {
   return readJSON<Record<string, number>>(KEYS.SKIP_STREAKS, {})
 }
 
-export function skipStreak(id: string): number {
-  return streaks()[id] ?? 0
-}
-
-export function bumpSkipStreak(id: string): number {
-  const all = streaks()
-  const next = (all[id] ?? 0) + 1
-  writeJSON(KEYS.SKIP_STREAKS, { ...all, [id]: next })
-  return next
+/** Count a finished workout: one more for each lift skipped, back to none for the rest. */
+export function countSkips(session: Session): void {
+  const all = { ...streaks() }
+  for (const log of session.exercises) {
+    if (log.skipped) all[log.exerciseId] = (all[log.exerciseId] ?? 0) + 1
+    else delete all[log.exerciseId]
+  }
+  writeJSON(KEYS.SKIP_STREAKS, all)
 }
 
 export function resetSkipStreak(id: string): void {

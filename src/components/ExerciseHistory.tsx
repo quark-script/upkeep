@@ -1,40 +1,22 @@
 import { format } from 'date-fns'
 import { Trophy } from 'lucide-react'
 import { parseKey } from '../lib/date'
-import { bestE1RM, latestBodyWeightKg, logUnit, formatSet, topSet, isBetterSet } from '../lib/stats'
-import type { Session, ExerciseLog, LoadUnit, SetEntry } from '../lib/types'
+import {
+  bestE1RM, finished, formatSet, isBetterSet, latestBodyWeightKg, logUnit, prEvents, topSet,
+} from '../lib/stats'
+import { count } from '../lib/text'
+import type { Session, LoadUnit, SetEntry } from '../lib/types'
 import { Divider } from './ui'
 import { Sheet } from './Sheet'
 
-interface Appearance {
-  date: string
-  log: ExerciseLog
-  e1rm: number | null
-  isPR: boolean
-}
-
-// Every logged appearance of one lift, oldest → newest, with PRs marked.
-export function exerciseAppearances(
-  sessions: Session[],
-  exerciseId: string,
-  bw = latestBodyWeightKg(),
-): Appearance[] {
-  const out: Appearance[] = []
-  let best = -Infinity
-  const chronological = sessions
-    .filter(s => s.finishedAt !== null)
-    .sort((a, b) => a.startedAt - b.startedAt)
-
-  for (const s of chronological) {
-    const log = s.exercises.find(e => e.exerciseId === exerciseId)
-    if (!log || log.sets.every(st => !st.done)) continue
-    const v = bestE1RM(log, bw)
-    // A lift's first appearance is a baseline, not a personal record.
-    const isPR = v != null && best !== -Infinity && v > best + 0.5
-    if (v != null && v > best) best = v
-    out.push({ date: s.date, log, e1rm: v, isPR })
-  }
-  return out
+/** Every time one lift was done, oldest first, with its records marked. */
+function appearances(sessions: Session[], exerciseId: string) {
+  const bodyWeight = latestBodyWeightKg()
+  const records = new Set(prEvents(sessions).map(e => e.log))
+  return finished(sessions).flatMap(({ date, exercises }) =>
+    exercises
+      .filter(log => log.exerciseId === exerciseId && topSet(log))
+      .map(log => ({ date, log, e1rm: bestE1RM(log, bodyWeight), isPR: records.has(log) })))
 }
 
 function Sparkline({ data }: { data: number[] }) {
@@ -73,21 +55,20 @@ export function ExerciseHistorySheet({
   sessions: Session[]
   onClose: () => void
 }) {
-  const bw = latestBodyWeightKg()
-  const appearances = exerciseAppearances(sessions, exerciseId, bw)
-  const newestFirst = [...appearances].reverse()
-  const series = appearances.map(a => a.e1rm).filter((v): v is number => v != null)
+  const all = appearances(sessions, exerciseId)
+  const newestFirst = [...all].reverse()
+  const series = all.map(a => a.e1rm).filter((v): v is number => v != null)
   const bestEver = series.length ? Math.max(...series) : null
   // Weight alone can't rank these: for timed holds and unloaded bodyweight
   // lifts every set weighs the same, so reps have to break the tie.
-  const heaviest = appearances
+  const heaviest = all
     .map(a => topSet(a.log))
     .filter((s): s is SetEntry => s != null)
     .reduce<SetEntry | null>((best, s) => (best == null || isBetterSet(s, best) ? s : best), null)
 
   return (
     <Sheet kicker="Lift history" title={name} onClose={onClose}>
-      {appearances.length === 0 ? (
+      {all.length === 0 ? (
         <p className="font-sans text-[13px] text-text-dim text-center px-6 pb-10 pt-4 leading-[19px]">
           No completed sets logged yet. Finish a session with this lift and its history appears here.
         </p>
@@ -96,7 +77,7 @@ export function ExerciseHistorySheet({
           <div className="px-5 pb-4 shrink-0">
             <div className="grid grid-cols-3 gap-2.5 mb-3">
               {[
-                { label: 'Sessions', value: String(appearances.length) },
+                { label: 'Sessions', value: String(all.length) },
                 {
                   label: unit === 'time' ? 'Best hold' : 'Best set',
                   value: heaviest ? formatSet(heaviest, unit) : '-',
@@ -141,7 +122,7 @@ export function ExerciseHistorySheet({
                         {a.isPR && <Trophy size={12} strokeWidth={2} className="text-accent shrink-0" />}
                       </p>
                       <p className="font-mono text-[10px] text-text-dim tracking-[0.03em] mt-0.5">
-                        {doneCount} set{doneCount === 1 ? '' : 's'}
+                        {count(doneCount, 'set')}
                         {a.log.note ? ` · ${a.log.note}` : ''}
                       </p>
                     </div>

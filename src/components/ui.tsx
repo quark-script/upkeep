@@ -13,8 +13,9 @@ interface CardProps {
 }
 
 export function Card({ children, className = '', accentBorder, warnBorder, noPad, onClick }: CardProps) {
+  const Tag = onClick ? 'button' : 'div'
   return (
-    <div
+    <Tag
       onClick={onClick}
       className={[
         'bg-panel rounded-card-lg shadow-card',
@@ -22,12 +23,12 @@ export function Card({ children, className = '', accentBorder, warnBorder, noPad
         noPad ? '' : 'p-4',
         accentBorder ? 'border-l-[3px] border-l-accent' : '',
         warnBorder   ? 'border-l-[3px] border-l-warn'   : '',
-        onClick      ? 'cursor-pointer'                   : '',
+        onClick      ? 'cursor-pointer w-full text-left'  : '',
         className,
       ].filter(Boolean).join(' ')}
     >
       {children}
-    </div>
+    </Tag>
   )
 }
 

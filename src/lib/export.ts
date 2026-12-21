@@ -1,23 +1,14 @@
 import { format, subDays } from 'date-fns'
 import { KEYS, DAY_PREFIXES, readJSON } from './storage'
 import { dateKey, parseKey } from './date'
-import { exerciseById } from './library'
-import { sessionVolume, bestE1RM, logUnit, formatSet, topSet, latestBodyWeightKg } from './stats'
+import {
+  sessionVolume, sessionMinutes, exerciseName, logUnit, formatSet, formatScore, topSet, prEvents,
+  latestBodyWeightKg,
+} from './stats'
 import { targets, dayMacros, dayEntries, foodById, isMigratedDay } from './nutrition'
 import { isDue, scheduleLabel, adherence } from './routines'
 import { sleepDurationH } from './sleep'
-import type {
-  Session, ExerciseLog, MeasurementEntry, Profile, SleepEntry, Medicine, SkinStep,
-} from './types'
-
-// ─── Name / label resolution ────────────────────────────────────────────────
-
-// Prefer the name captured at log time (that is what was true when it was
-// logged), then the resolved library, which now covers custom lifts too. The
-// raw id is a last resort for sessions logged before names were stored.
-export function exerciseName(log: ExerciseLog): string {
-  return log.name ?? exerciseById(log.exerciseId)?.name ?? log.exerciseId
-}
+import type { Session, MeasurementEntry, Profile, SleepEntry, Medicine, SkinStep } from './types'
 
 // ─── Shared maths ────────────────────────────────────────────────────────────
 
@@ -42,7 +33,7 @@ export function buildReport() {
     .map(s => ({
       date: s.date,
       type: s.type,
-      durationMin: s.finishedAt ? Math.round((s.finishedAt - s.startedAt) / 60000) : null,
+      durationMin: sessionMinutes(s) || null,
       volumeKg: Math.round(sessionVolume(s)),
       note: s.note ?? null,
       exercises: s.exercises
@@ -192,7 +183,7 @@ export function sessionsToCSV(sessions: Session[]): string {
     'weight_kg', 'reps', 'hold_seconds', 'done', 'exercise_note', 'workout_note',
   ])]
   for (const s of sessions.filter(s => s.finishedAt !== null)) {
-    const dur = s.finishedAt ? Math.round((s.finishedAt - s.startedAt) / 60000) : ''
+    const dur = sessionMinutes(s) || ''
     for (const ex of s.exercises) {
       const name = exerciseName(ex)
       const unit = logUnit(ex)
@@ -241,30 +232,6 @@ export function sleepToCSV(): string {
 
 // ─── Weekly digest (plain markdown for a human or AI trainer) ────────────────
 
-// PRs set within [startKey, endKey]: a lift's est-1RM beating its own prior
-// best. A lift's first-ever appearance is a baseline, not a PR.
-function weeklyPRs(all: Session[], startKey: string, endKey: string): { name: string; value: number; date: string }[] {
-  const bw = latestBodyWeightKg()
-  const finished = all.filter(s => s.finishedAt !== null).sort((a, b) => a.startedAt - b.startedAt)
-  const best: Record<string, number> = {}
-  const events: { name: string; value: number; date: string }[] = []
-  for (const s of finished) {
-    for (const ex of s.exercises) {
-      const v = bestE1RM(ex, bw)
-      if (v == null) continue
-      const prev = best[ex.exerciseId]
-      if (prev == null) { best[ex.exerciseId] = v; continue }
-      if (v > prev + 0.5) {
-        best[ex.exerciseId] = v
-        if (s.date >= startKey && s.date <= endKey) {
-          events.push({ name: exerciseName(ex), value: v, date: s.date })
-        }
-      }
-    }
-  }
-  return events.sort((a, b) => b.value - a.value)
-}
-
 export function buildWeeklyDigest(): string {
   const today = new Date()
   const startKey = dateKey(subDays(today, 6))
@@ -288,7 +255,7 @@ export function buildWeeklyDigest(): string {
   L.push(`## Training: ${sessions.length} session${sessions.length === 1 ? '' : 's'} · ${Math.round(totalVol).toLocaleString()} kg total`)
   if (sessions.length === 0) L.push('_No workouts logged this week._')
   for (const s of sessions) {
-    const dur = s.finishedAt ? Math.round((s.finishedAt - s.startedAt) / 60000) : null
+    const dur = sessionMinutes(s)
     L.push(`- **${format(parseKey(s.date), 'EEE MMM d')} · ${s.type}**: ${Math.round(sessionVolume(s)).toLocaleString()} kg${dur ? `, ${dur} min` : ''}`)
     if (s.note) L.push(`  - note: ${s.note}`)
     for (const ex of s.exercises) {
@@ -301,10 +268,10 @@ export function buildWeeklyDigest(): string {
   L.push('')
 
   // PRs
-  const prs = weeklyPRs(allSessions, startKey, endKey)
+  const prs = prEvents(allSessions).filter(e => inWin(e.session.date))
   if (prs.length > 0) {
     L.push('## New PRs (est. 1RM)')
-    prs.forEach(p => L.push(`- ${p.name}: **${Math.round(p.value)} kg** (${format(parseKey(p.date), 'MMM d')})`))
+    prs.forEach(e => L.push(`- ${exerciseName(e.log)}: **${formatScore(e.value, logUnit(e.log))}** (${format(parseKey(e.session.date), 'MMM d')})`))
     L.push('')
   }
 

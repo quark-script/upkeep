@@ -1,10 +1,7 @@
-import type { Exercise, Session, ExerciseLog, LiveSet, LoadUnit } from './types'
+import { finished, topSet } from './stats'
+import type { Exercise, Session, ExerciseLog, LiveSet, LoadUnit, SetEntry } from './types'
 
 // ─── Units ───────────────────────────────────────────────────────────────────
-// `stepFor` and `unitLabels` live here rather than in stats.ts on purpose:
-// stats.ts needs `exerciseById` from library.ts, and library.ts needs the step
-// size. Keeping them here makes the dependency run one way only:
-// stats → library → progression → types.
 
 export function unitLabels(unit: LoadUnit): { load: string; count: string } {
   if (unit === 'time') return { load: '', count: 'SEC' }
@@ -18,23 +15,29 @@ export function stepFor(unit: LoadUnit, category: 'compound' | 'isolation'): { l
   return { load: category === 'compound' ? 2.5 : 1.25, count: 1 }
 }
 
+/** The steps for one lift, with its own load step if one was set in Settings. */
+export function stepsFor(ex: Exercise): { load: number; count: number } {
+  const steps = stepFor(ex.unit ?? 'kg', ex.category)
+  return { ...steps, load: ex.step ?? steps.load }
+}
+
 /** How many qualifying sessions in a row earn a load increase. */
 const QUALIFY_STREAK = 2
 
 /** Sessions of no-progress before the Exercises screen offers to raise a range. */
 const OVERSHOOT_STREAK = 3
 
-// Every past appearance of a lift, newest first. Deliberately not filtered by
-// workout type: a lift you moved to another day still carries its history.
-export function pastLogs(sessions: Session[], exerciseId: string): { session: Session; log: ExerciseLog }[] {
-  return sessions
-    .filter(s => s.finishedAt !== null)
-    .sort((a, b) => b.startedAt - a.startedAt)
-    .map(s => {
-      const log = s.exercises.find(e => e.exerciseId === exerciseId)
-      return log ? { session: s, log } : null
-    })
-    .filter((x): x is { session: Session; log: ExerciseLog } => x !== null)
+// Every time a lift was done, newest first. Sessions that skipped it say nothing
+// about it, and neither do numbers in another unit, so they're left out.
+// Deliberately not filtered by workout type: a lift you moved to another day
+// still carries its history.
+function pastLogs(sessions: Session[], ex: Exercise): ExerciseLog[] {
+  const unit = ex.unit ?? 'kg'
+  return finished(sessions)
+    .reverse()
+    .map(s => s.exercises.find(e => e.exerciseId === ex.id))
+    // Logs from before units were stored are in the lift's own.
+    .filter((log): log is ExerciseLog => !!log && (log.unit ?? unit) === unit && topSet(log) !== null)
 }
 
 /**
@@ -71,6 +74,8 @@ export interface Bump {
 }
 
 export interface Prefill {
+  /** The top set last time, which this one is compared with. Null the first time. */
+  last: SetEntry | null
   sets: LiveSet[]
   bump: Bump | null
 }
@@ -86,18 +91,9 @@ export interface Prefill {
  * range set too low makes the rule fire sooner rather than never.
  */
 function qualifies(log: ExerciseLog, max: number): boolean {
-  if (log.skipped) return false
-  if (log.sets.length === 0) return false
-  if (!log.sets.every(s => s.done)) return false
   // Works for timed holds unchanged: the "reps" field carries seconds there, and
   // the parsed range is in seconds ("30–60s"), so both sides use the same unit.
-  return log.sets.every(s => s.reps >= max)
-}
-
-function topSet(log: ExerciseLog) {
-  const done = log.sets.filter(s => s.done)
-  if (done.length === 0) return null
-  return done.reduce((best, s) => (s.weight > best.weight ? s : best))
+  return log.sets.every(s => s.done && s.reps >= max)
 }
 
 /**
@@ -105,30 +101,29 @@ function topSet(log: ExerciseLog) {
  *
  * `sets` ALWAYS prefill at last session's actual numbers, never the bumped
  * value. The increase is offered separately via `bump`, so an unwanted
- * suggestion costs a glance instead of an edit. `expW`/`expR` keep pointing at
- * last session so `beatsExpected` in Workout.tsx keeps working unchanged.
+ * suggestion costs a glance instead of an edit.
  *
  * The qualifying streak is recomputed from history on every call rather than
  * stored, so editing a past day corrects the streak automatically.
  */
 export function prefillFor(ex: Exercise, sessions: Session[]): Prefill {
   const unit = ex.unit ?? 'kg'
-  const step = ex.step ?? stepFor(unit, ex.category).load
+  const step = stepsFor(ex)
   const range = parseRepRange(ex.defaultReps)
-  const history = pastLogs(sessions, ex.id)
+  const history = pastLogs(sessions, ex)
 
-  const withSets = history.filter(h => topSet(h.log) !== null)
-  if (withSets.length === 0) {
+  // Row count comes from the plan, not from last time. Inheriting it would
+  // ratchet: add two extra sets once, fail to complete them, and every future
+  // session is seeded with rows that can never all be completed.
+  const rows = (weight: number, reps: number): LiveSet[] =>
+    Array.from({ length: ex.defaultSets }, () => ({ done: false, actW: weight, actR: reps }))
+
+  if (history.length === 0) {
     const b = blankSet(unit)
-    return {
-      sets: Array.from({ length: ex.defaultSets }, () => ({
-        done: false, expW: b.w, expR: b.r, actW: b.w, actR: b.r,
-      })),
-      bump: null,
-    }
+    return { last: null, sets: rows(b.w, b.r), bump: null }
   }
 
-  const last = topSet(withSets[0].log)!
+  const last = topSet(history[0])!
 
   let bump: Bump | null = null
   if (range) {
@@ -137,8 +132,8 @@ export function prefillFor(ex: Exercise, sessions: Session[]): Prefill {
     // lift is being under-loaded, and the wording below escalates to say so.
     // Waving the chip away is per-session; that is the "not today" answer.
     let streak = 0
-    for (const h of history) {
-      if (!qualifies(h.log, range.max)) break
+    for (const log of history) {
+      if (!qualifies(log, range.max)) break
       streak++
     }
     if (streak >= QUALIFY_STREAK) {
@@ -150,20 +145,12 @@ export function prefillFor(ex: Exercise, sessions: Session[]): Prefill {
         ? `${streak} sessions running at ${held}, this is overdue`
         : `${streak} sessions at ${held}`
       bump = unit === 'time'
-        ? { from: last.reps, to: last.reps + stepFor(unit, ex.category).count, unit, reason }
-        : { from: last.weight, to: Math.round((last.weight + step) * 100) / 100, unit, reason }
+        ? { from: last.reps, to: last.reps + step.count, unit, reason }
+        : { from: last.weight, to: Math.round((last.weight + step.load) * 100) / 100, unit, reason }
     }
   }
 
-  // Row count comes from the plan, not from last time. Inheriting it would
-  // ratchet: add two extra sets once, fail to complete them, and every future
-  // session is seeded with rows that can never all be completed.
-  return {
-    sets: Array.from({ length: ex.defaultSets }, () => ({
-      done: false, expW: last.weight, expR: last.reps, actW: last.weight, actR: last.reps,
-    })),
-    bump,
-  }
+  return { last, sets: rows(last.weight, last.reps), bump }
 }
 
 /**
@@ -187,10 +174,9 @@ export function applyBump(sets: LiveSet[], bump: Bump, min: number): LiveSet[] {
 export function overshooting(ex: Exercise, sessions: Session[]): boolean {
   const range = parseRepRange(ex.defaultReps)
   if (!range) return false
-  const recent = pastLogs(sessions, ex.id).slice(0, OVERSHOOT_STREAK)
+  const recent = pastLogs(sessions, ex).slice(0, OVERSHOOT_STREAK)
   if (recent.length < OVERSHOOT_STREAK) return false
-  return recent.every(h =>
-    h.log.sets.length > 0 && h.log.sets.every(s => s.done && s.reps > range.max))
+  return recent.every(log => log.sets.every(s => s.done && s.reps > range.max))
 }
 
 /**
@@ -200,8 +186,8 @@ export function overshooting(ex: Exercise, sessions: Session[]): boolean {
 export function suggestedRange(ex: Exercise, sessions: Session[]): string | null {
   const range = parseRepRange(ex.defaultReps)
   if (!range) return null
-  const recent = pastLogs(sessions, ex.id).slice(0, OVERSHOOT_STREAK)
-  const reps = recent.flatMap(h => h.log.sets.filter(s => s.done).map(s => s.reps))
+  const recent = pastLogs(sessions, ex).slice(0, OVERSHOOT_STREAK)
+  const reps = recent.flatMap(log => log.sets.filter(s => s.done).map(s => s.reps))
   if (reps.length === 0) return null
   const lowest = Math.min(...reps)
   const width = range.max - range.min

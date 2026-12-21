@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { Pill as PillIcon, Sparkles, Check, ChevronRight } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
+import { useLogDate } from '../lib/dateContext'
 import { isDue } from '../lib/routines'
 import type { Medicine, SkinStep } from '../lib/types'
 import { Card, Divider } from './ui'
@@ -17,6 +18,7 @@ interface Line {
 // Today's non-training obligations at a glance, the things easiest to forget.
 export function RoutineSummary({ date }: { date: string }) {
   const navigate = useNavigate()
+  const { setActiveDate } = useLogDate()
   const [meds] = useLocalStorage<Medicine[]>(KEYS.MEDICINES, [])
   const [skin] = useLocalStorage<SkinStep[]>(KEYS.SKINCARE, [])
   const [medsDone] = useLocalStorage<Record<string, boolean>>(KEYS.medsDay(date), {})
@@ -36,6 +38,7 @@ export function RoutineSummary({ date }: { date: string }) {
   if (lines.length === 0) return null
 
   const open = (key: Line['key']) => {
+    setActiveDate(date)
     setSection(key)
     navigate('/daily')
   }

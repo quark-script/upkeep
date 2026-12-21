@@ -5,6 +5,7 @@ import {
   MEAL_SLOTS, SLOT_LABELS, slotForNow,
 } from '../lib/nutrition'
 import { searchOFF, offStatus } from '../lib/off'
+import { newId } from '../lib/id'
 import type { Food, FoodEntry, Macros, MealSlot, Serving } from '../lib/types'
 import { Btn, Pill, SearchField, fieldClass } from './ui'
 import { Sheet } from './Sheet'
@@ -26,10 +27,6 @@ const OFF_NOTES: Record<ReturnType<typeof offStatus>, string> = {
   // about it during a normal search: the empty-result line already tells the
   // user what to do next.
   unsupported: '',
-}
-
-function newId(): string {
-  return `f_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
 }
 
 /** The four numbers, in the order everyone reads them. */

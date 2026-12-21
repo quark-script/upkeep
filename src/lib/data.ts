@@ -108,19 +108,11 @@ export const SPLIT: Record<number, DayType> = {
   6: 'LEGS',
 }
 
-const DAY_MUSCLES: Record<WorkoutType, string> = {
+export const DAY_MUSCLES: Record<WorkoutType, string> = {
   PUSH: 'Chest · Shoulders · Triceps',
   PULL: 'Back · Biceps · Traps',
   LEGS: 'Quads · Hamstrings · Calves',
 }
-
-// Lift count is derived, so editing EXERCISES can't leave the label lying.
-export const DAY_LABELS = Object.fromEntries(
-  (Object.keys(DAY_MUSCLES) as WorkoutType[]).map(t => {
-    const n = EXERCISES.filter(e => e.day.includes(t) && !e.optional).length
-    return [t, `${DAY_MUSCLES[t]} · ${n} lifts`]
-  }),
-) as Record<Exclude<DayType, 'REST'>, string>
 
 // Compounds tracked for stall detection
 export const COMPOUND_IDS = new Set(['bench-press', 'ohp', 'deadlift', 'squat'])

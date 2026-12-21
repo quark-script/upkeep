@@ -32,3 +32,15 @@ export function sameName(a: string, b: string): boolean {
   if (x === y) return true
   return x.replace(/s$/, '') === y.replace(/s$/, '')
 }
+
+/** A typed number, with a comma or a dot for decimals. Null unless it's zero or more. */
+export function toNumber(raw: string): number | null {
+  const text = raw.trim().replace(',', '.')
+  const n = Number(text)
+  return text === '' || !Number.isFinite(n) || n < 0 ? null : n
+}
+
+/** "1 set", "3 sets". */
+export function count(n: number, thing: string): string {
+  return `${n} ${thing}${n === 1 ? '' : 's'}`
+}

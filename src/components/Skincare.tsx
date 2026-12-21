@@ -3,6 +3,7 @@ import { Sun, Moon, Plus, Pencil, Trash2 } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { todayKey } from '../lib/date'
+import { newId } from '../lib/id'
 import { isDue, scheduleLabel } from '../lib/routines'
 import { ScheduleEditor } from './ScheduleEditor'
 import type { SkinStep, SkinRoutine, SkinKind } from '../lib/types'
@@ -270,7 +271,7 @@ export function SkincareCard({ date, isToday }: { date: string; isToday: boolean
       {adding && (
         <StepEditor
           step={{
-            id: crypto.randomUUID(),
+            id: newId(),
             label: '',
             kind: 'other',
             routine: adding,

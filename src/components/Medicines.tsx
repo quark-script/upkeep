@@ -4,6 +4,7 @@ import { Pill as PillIcon, Plus, Pencil, Trash2 } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS, readJSON } from '../lib/storage'
 import { dateKey, parseKey, todayKey } from '../lib/date'
+import { newId } from '../lib/id'
 import {
   isDue, scheduleLabel, nextDueLabel, adherence, SLOT_ORDER, SLOT_LABELS,
 } from '../lib/routines'
@@ -261,7 +262,7 @@ export function MedicinesCard({ date, isToday }: { date: string; isToday: boolea
       {adding && (
         <MedEditor
           med={{
-            id: crypto.randomUUID(),
+            id: newId(),
             name: '',
             form: 'tablet',
             schedule: { kind: 'daily' },

@@ -1,885 +1,72 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { format } from 'date-fns'
-import { Plus, Trophy, Flame, Clock, Dumbbell, ArrowRight, Pencil, X, StickyNote, LineChart, Minus, ArrowUp } from 'lucide-react'
+import { ArrowRight, Plus, StickyNote, Trash2 } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
-import { KEYS } from '../lib/storage'
-import { DAY_LABELS } from '../lib/data'
+import { KEYS, removeKey } from '../lib/storage'
+import { DAY_MUSCLES } from '../lib/data'
 import { useLogDate } from '../lib/dateContext'
 import { parseKey } from '../lib/date'
+import { doneSets, readDraft } from '../lib/draft'
 import { workoutTypeFor } from '../lib/schedule'
-import { setVolume, latestBodyWeightKg, formatSet } from '../lib/stats'
+import { finished, prEvents, sessionVolume } from '../lib/stats'
 import {
-  planFor, planIdsFor, setPlan, exerciseById,
-  skipStreak, resetSkipStreak, bumpSkipStreak, dropFromPlan, swapInPlan,
+  planFor, planIdsFor, setPlan, countSkips, resetSkipStreak, dropFromPlan, swapInPlan,
 } from '../lib/library'
+import { applyBump, parseRepRange, prefillFor } from '../lib/progression'
 import {
-  prefillFor, applyBump, parseRepRange, stepFor, unitLabels,
-} from '../lib/progression'
-import type { Bump } from '../lib/progression'
-import type {
-  Session, WorkoutType, LiveSet, LiveLog, WorkoutDraft, Exercise, LoadUnit,
-} from '../lib/types'
-import { Card, Pill, Btn, Divider } from '../components/ui'
+  changeType, editSession, newWorkout, nextLift, resumeDraft, sessionsBefore, startWorkout, toSession,
+} from '../lib/workout'
+import { useToast } from '../lib/toast'
+import type { Exercise, LiveSet, Session, StoredDraft, WorkoutDraft, WorkoutType } from '../lib/types'
+import { Card, Btn, fieldClass } from '../components/ui'
 import { Confirm } from '../components/Sheet'
 import { DateStrip } from '../components/DateStrip'
+import { ExerciseCard } from '../components/ExerciseCard'
 import { ExerciseHistorySheet } from '../components/ExerciseHistory'
 import { ExercisePicker } from '../components/ExercisePicker'
-import { useToast } from '../lib/toast'
+import { WorkoutSummary } from '../components/WorkoutSummary'
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+const TYPES: WorkoutType[] = ['PUSH', 'PULL', 'LEGS']
 
-/** Sessions in a row a planned lift can be skipped before the card asks about it. */
-const SKIP_PROMPT_AFTER = 3
+const quietButton =
+  'w-full py-2.5 bg-transparent border-none font-sans text-[12px] text-text-dim uppercase tracking-[0.06em] cursor-pointer flex items-center justify-center gap-1.5'
 
-// A set beats the expectation if it moved more load, or matched it for more reps.
-function beatsExpected(s: LiveSet): boolean {
-  return s.actW > s.expW || (s.actW === s.expW && s.actR > s.expR)
-}
-
-function fmtElapsed(seconds: number): string {
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-
-// ─── NumField ─────────────────────────────────────────────────────────────────
-
-function NumField({
-  value,
-  onChange,
-  suffix,
-  done,
-}: {
-  value: number
-  onChange: (v: number) => void
-  suffix: string
-  done: boolean
-}) {
-  const [raw, setRaw] = useState(String(value))
-
-  useEffect(() => {
-    setRaw(String(value))
-  }, [value])
-
-  return (
-    <div className="flex items-baseline gap-1.5 min-w-0">
-      <input
-        inputMode="decimal"
-        value={raw}
-        onChange={e => {
-          setRaw(e.target.value)
-          const n = parseFloat(e.target.value)
-          if (!isNaN(n)) onChange(n)
-        }}
-        onFocus={e => e.target.select()}
-        onBlur={() => {
-          // Never leave a blank/partial display while a different number is saved.
-          const parsed = Number(raw)
-          if (raw.trim() === '' || !Number.isFinite(parsed)) setRaw(String(value))
-        }}
-        // Grows with the value: a fixed width clipped decimals like "72.5".
-        style={{ width: `${Math.max(2.4, raw.length + 0.5)}ch` }}
-        className={`bg-transparent border-none outline-none p-0 m-0 font-mono text-[18px] font-medium tracking-[-0.02em] text-left ${done ? 'text-accent' : 'text-text'}`}
-      />
-      {suffix && <span className="font-mono text-[10px] text-text-dim tracking-[0.04em]">{suffix}</span>}
-    </div>
-  )
-}
-
-// ─── Stepper ──────────────────────────────────────────────────────────────────
-// Typing "62.5" mid-set is the slowest moment in the app; one tap beats a keypad.
-
-function Stepper({ onDec, onInc, label }: { onDec: () => void; onInc: () => void; label: string }) {
-  const btn =
-    'w-7 h-7 rounded-card bg-panel-inset border border-[var(--color-panel-border)] flex items-center justify-center cursor-pointer transition-transform active:scale-90 shrink-0'
-  return (
-    <div className="flex items-center gap-1">
-      <button onClick={onDec} className={btn} aria-label={`Decrease by ${label}`}>
-        <Minus size={12} strokeWidth={2.2} className="text-text-dim" />
-      </button>
-      <span className="font-mono text-[9px] text-text-faint uppercase tracking-[0.04em] min-w-[26px] text-center">
-        {label}
-      </span>
-      <button onClick={onInc} className={btn} aria-label={`Increase by ${label}`}>
-        <Plus size={12} strokeWidth={2.2} className="text-text-dim" />
-      </button>
-    </div>
-  )
-}
-
-// ─── SetRow ───────────────────────────────────────────────────────────────────
-
-function SetRow({
-  idx,
-  state,
-  unit,
-  step,
-  active,
-  onUpdate,
-  onLog,
-  onUnlog,
-}: {
-  idx: number
-  state: LiveSet
-  unit: LoadUnit
-  step: { load: number; count: number }
-  active: boolean
-  onUpdate: (s: LiveSet) => void
-  onLog: () => void
-  onUnlog: () => void
-}) {
-  const { done } = state
-  const isTime = unit === 'time'
-  const labels = unitLabels(unit)
-  const dW = state.actW - state.expW
-  const dR = state.actR - state.expR
-  const hasDelta = done && (dW !== 0 || dR !== 0)
-  const deltaPos = dW > 0 || (dW === 0 && dR > 0)
-  const cols = isTime ? '28px 1fr 60px 44px' : '28px 1fr 1fr 60px 44px'
-
-  const bump = (field: 'actW' | 'actR', delta: number) =>
-    onUpdate({ ...state, [field]: Math.max(0, +(state[field] + delta).toFixed(2)) })
-
-  return (
-    <div className={`transition-colors ${idx > 0 ? 'border-t border-[var(--color-divider)]' : ''} ${done ? 'bg-[var(--color-accent-soft)]' : ''}`}>
-      <div className="grid items-center gap-2 px-3.5 py-2.5" style={{ gridTemplateColumns: cols }}>
-        <span className="font-mono text-[11px] text-text-dim tracking-[0.06em]">
-          {String(idx + 1).padStart(2, '0')}
-        </span>
-
-        {!isTime && (
-          <NumField value={state.actW} suffix={labels.load} done={done} onChange={v => onUpdate({ ...state, actW: v })} />
-        )}
-        <NumField value={state.actR} suffix={labels.count} done={done} onChange={v => onUpdate({ ...state, actR: v })} />
-
-        <div
-          className={`text-right font-mono text-[10px] tracking-[0.04em] ${
-            !done ? 'text-text-faint' : hasDelta ? (deltaPos ? 'text-accent' : 'text-warn') : 'text-text-dim'
-          }`}
-        >
-          {!done ? (
-            <span>↳ {isTime ? `${state.expR}s` : `${state.expW}×${state.expR}`}</span>
-          ) : hasDelta ? (
-            <>
-              {dW !== 0 && <span>{dW > 0 ? '+' : ''}{dW}<span className="opacity-70">kg</span></span>}
-              {dW !== 0 && dR !== 0 && <span> · </span>}
-              {dR !== 0 && <span>{dR > 0 ? '+' : ''}{dR}{isTime ? 's' : 'r'}</span>}
-            </>
-          ) : (
-            <span>= last</span>
-          )}
-        </div>
-
-        <button
-          onClick={() => (done ? onUnlog() : onLog())}
-          aria-label={done ? `Unlog set ${idx + 1}` : `Log set ${idx + 1}`}
-          className={`w-8 h-8 rounded-card flex items-center justify-center justify-self-end transition-colors ${done ? 'bg-accent' : 'bg-transparent border border-[var(--color-panel-border)]'}`}
-        >
-          {done && (
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-              <path d="M2 6l3 3 5-5" stroke="#EDEAE3" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          )}
-        </button>
-      </div>
-
-      {/* Steppers ride on the set you're about to do; no clutter on the rest. */}
-      {active && !done && (
-        <div className="flex items-center gap-3 pl-[46px] pr-3.5 pb-2.5 -mt-0.5 flex-wrap">
-          {!isTime && (
-            <Stepper
-              label={String(step.load)}
-              onDec={() => bump('actW', -step.load)}
-              onInc={() => bump('actW', step.load)}
-            />
-          )}
-          <Stepper
-            label={isTime ? `${step.count}s` : `${step.count} rep`}
-            onDec={() => bump('actR', -step.count)}
-            onInc={() => bump('actR', step.count)}
-          />
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ─── ExerciseCard ─────────────────────────────────────────────────────────────
-
-function ExerciseCard({
-  exercise,
-  idx,
-  isActive,
-  onSelect,
-  sets,
-  onUpdateSet,
-  onLog,
-  onUnlog,
-  onAddSet,
-  onSkip,
-  onHistory,
-  bump,
-  onAcceptBump,
-  onDismissBump,
-  streak,
-  onKeep,
-  onDrop,
-  onSwap,
-  note,
-  onNote,
-}: {
-  exercise: Exercise
-  idx: number
-  isActive: boolean
-  onSelect: () => void
-  sets: LiveSet[]
-  onUpdateSet: (i: number, s: LiveSet) => void
-  onLog: (i: number) => void
-  onUnlog: (i: number) => void
-  onAddSet: () => void
-  onSkip: () => void
-  onHistory: () => void
-  bump: Bump | null
-  onAcceptBump: (b: Bump) => void
-  onDismissBump: () => void
-  streak: number
-  onKeep: () => void
-  onDrop: () => void
-  onSwap: () => void
-  note: string
-  onNote: (v: string) => void
-}) {
-  const unit = exercise.unit ?? 'kg'
-  const isTime = unit === 'time'
-  const step = stepFor(unit, exercise.category)
-  const completedCount = sets.filter(s => s.done).length
-  const allDone = sets.length > 0 && completedCount === sets.length
-  const pr = sets.some(s => s.done && beatsExpected(s))
-  const activeIdx = sets.findIndex(s => !s.done)
-  const last = sets[0]
-    ? formatSet({ weight: sets[0].expW, reps: sets[0].expR, done: true }, unit)
-    : '–'
-  const targetUp = completedCount === 0 && !!sets[0] && (isTime ? sets[0].actR > sets[0].expR : sets[0].actW > sets[0].expW)
-  const targetInc = !targetUp ? 0
-    : isTime ? sets[0].actR - sets[0].expR
-    : +(sets[0].actW - sets[0].expW).toFixed(2)
-  // Both prompts are for a lift you haven't started yet: once a set is logged
-  // the decision is made, and neither has anything left to offer.
-  const showBump = !!bump && completedCount === 0
-  const showDrift = streak >= SKIP_PROMPT_AFTER && completedCount === 0
-
-  return (
-    <div
-      className={`bg-panel rounded-card-lg overflow-hidden border shadow-card transition-colors ${isActive ? 'border-accent' : 'border-[var(--color-panel-border)]'}`}
-    >
-      {/* ── Header ── */}
-      <div onClick={onSelect} className="px-4 py-3.5 flex items-start gap-2.5 cursor-pointer select-none">
-        <div
-          className={`w-[22px] h-[22px] rounded-pill shrink-0 mt-0.5 flex items-center justify-center font-mono text-[10px] font-semibold transition-colors ${allDone ? 'bg-accent text-accent-text' : 'bg-transparent text-text-dim border border-[var(--color-panel-border)]'}`}
-        >
-          {allDone ? (
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-              <path d="M1.5 5l2.5 2.5 4.5-4.5" stroke="#EDEAE3" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          ) : (
-            idx + 1
-          )}
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-serif text-[17px] text-text font-medium tracking-[-0.02em]">
-              {exercise.name}
-            </span>
-            {pr && <Pill color="accent">NEW PR</Pill>}
-            {targetUp && <Pill color="success">TARGET +{targetInc}{isTime ? 'S' : 'KG'}</Pill>}
-            {note.trim() && <Pill color="dim">NOTE</Pill>}
-          </div>
-          <div className="flex items-center gap-3 mt-1 font-mono text-[11px] text-text-dim tracking-[0.04em]">
-            <span>{exercise.defaultSets} × {exercise.defaultReps}</span>
-            <span className="opacity-40">·</span>
-            <span>LAST: {last}</span>
-          </div>
-
-          {showBump && (
-            <div className="flex items-center gap-1 mt-2">
-              <button
-                onClick={e => { e.stopPropagation(); onAcceptBump(bump!) }}
-                title={bump!.reason}
-                className="flex items-center gap-1 px-2 py-[3px] rounded-pill border border-accent bg-[var(--color-accent-soft)] font-mono text-[10px] text-accent uppercase tracking-[0.06em] font-medium cursor-pointer shrink-0"
-              >
-                <ArrowUp size={10} strokeWidth={2.5} />
-                {bump!.to}{isTime ? 's' : ' kg'} ready
-              </button>
-              <button
-                onClick={e => { e.stopPropagation(); onDismissBump() }}
-                aria-label="Not today"
-                className="w-5 h-5 flex items-center justify-center rounded-full bg-transparent border-none cursor-pointer text-text-faint hover:text-text-dim transition-colors shrink-0"
-              >
-                <X size={11} strokeWidth={2} />
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-          <span className="font-mono text-[13px] text-text-dim font-medium tracking-[0.04em]">
-            {completedCount}/{sets.length}
-          </span>
-          <button
-            onClick={e => { e.stopPropagation(); onHistory() }}
-            aria-label={`History for ${exercise.name}`}
-            className="w-7 h-7 rounded-card flex items-center justify-center bg-transparent border-none cursor-pointer text-text-faint hover:text-text transition-colors"
-          >
-            <LineChart size={14} strokeWidth={1.8} />
-          </button>
-        </div>
-      </div>
-
-      {/* ── Plan drift ── */}
-      {showDrift && (
-        <div className="mx-4 mb-3 px-3 py-2.5 rounded-card bg-panel-inset border border-[var(--color-panel-border)]">
-          <p className="font-sans text-[12px] text-text-dim leading-[17px]">
-            Skipped {streak} sessions running. Still training this?
-          </p>
-          <div className="flex gap-2 mt-2.5">
-            <Btn variant="secondary" onClick={onKeep} className="flex-1 !py-2 !text-[11px]">Keep</Btn>
-            <Btn variant="secondary" onClick={onDrop} className="flex-1 !py-2 !text-[11px]">Drop</Btn>
-            <Btn variant="secondary" onClick={onSwap} className="flex-1 !py-2 !text-[11px]">Swap</Btn>
-          </div>
-        </div>
-      )}
-
-      {/* ── Expanded sets ── */}
-      {isActive && (
-        <div className="border-t border-[var(--color-divider)]">
-          <div
-            className="grid items-center gap-2 px-3.5 py-2 font-mono text-[9px] text-text-faint uppercase tracking-[0.08em]"
-            style={{ gridTemplateColumns: isTime ? '28px 1fr 60px 44px' : '28px 1fr 1fr 60px 44px' }}
-          >
-            <span>Set</span>
-            {!isTime && <span>Weight</span>}
-            <span>{isTime ? 'Hold' : 'Reps'}</span>
-            <span className="text-right">vs last</span><span />
-          </div>
-
-          {sets.map((s, i) => (
-            <SetRow
-              key={i} idx={i} state={s} unit={unit} step={step} active={i === activeIdx}
-              onUpdate={ns => onUpdateSet(i, ns)}
-              onLog={() => onLog(i)}
-              onUnlog={() => onUnlog(i)}
-            />
-          ))}
-
-          <div className="px-3.5 py-2.5 border-t border-[var(--color-divider)] flex justify-between items-center">
-            <button
-              onClick={onAddSet}
-              className="flex items-center gap-1.5 text-text-dim font-sans text-[11px] uppercase tracking-[0.06em] bg-transparent border-none cursor-pointer"
-            >
-              <Plus size={12} strokeWidth={1.8} /> Add set
-            </button>
-            <button
-              onClick={onSkip}
-              className="text-text-faint font-sans text-[11px] uppercase tracking-[0.06em] bg-transparent border-none cursor-pointer"
-            >
-              Skip
-            </button>
-          </div>
-
-          <div className="px-3.5 py-2.5 border-t border-[var(--color-divider)] flex items-center gap-2">
-            <StickyNote size={13} strokeWidth={1.7} className="text-text-faint shrink-0" />
-            <input
-              value={note}
-              onChange={e => onNote(e.target.value)}
-              placeholder="Note for this exercise…"
-              className="flex-1 min-w-0 bg-transparent border-none outline-none font-sans text-[13px] text-text placeholder:text-text-faint"
-            />
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ─── SummaryOverlay ───────────────────────────────────────────────────────────
-
-interface SummaryData {
-  type: WorkoutType
-  durationMin: number
-  volume: number
-  doneSets: number
-  totalSets: number
-  prs: string[]   // exercise names that hit a new PR
-  exerciseLines: { name: string; sets: number; top: string }[]
-  manual: boolean
-}
-
-function SummaryOverlay({ data, onDone }: { data: SummaryData; onDone: () => void }) {
-  const hasPRs = data.prs.length > 0
-
-  return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-vault overflow-y-auto">
-      <div className="max-w-[720px] mx-auto w-full px-4 md:px-8 pt-12 pb-28 md:pb-10 flex flex-col gap-6 min-h-full">
-        {/* Hero */}
-        <div className="flex flex-col items-center text-center pt-4">
-          <div className="w-16 h-16 rounded-[18px] bg-accent flex items-center justify-center mb-5 shadow-card">
-            {hasPRs
-              ? <Trophy size={28} strokeWidth={1.5} className="text-accent-text" />
-              : <Flame  size={28} strokeWidth={1.5} className="text-accent-text" />
-            }
-          </div>
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.14em] mb-2">
-            {data.manual ? 'Entry saved' : 'Session complete'}
-          </p>
-          <h1 className="font-serif text-[36px] leading-[40px] font-medium text-text tracking-[-0.05em]">
-            {hasPRs ? 'New PRs hit.' : 'Work done.'}
-          </h1>
-          {hasPRs && (
-            <p className="font-sans text-[14px] text-text-dim mt-2 leading-[20px]">
-              {data.prs.join(' · ')}
-            </p>
-          )}
-        </div>
-
-        {/* Stats row */}
-        <div className="grid grid-cols-3 gap-2.5">
-          {[
-            { icon: Clock,    value: data.manual ? '-' : `${data.durationMin}`, unit: 'MIN'  },
-            { icon: Dumbbell, value: `${Math.round(data.volume).toLocaleString()}`, unit: 'KG' },
-            { icon: Trophy,   value: `${data.doneSets}/${data.totalSets}`, unit: 'SETS' },
-          ].map(({ icon: Icon, value, unit }) => (
-            <Card key={unit} className="flex flex-col items-center py-4 gap-1">
-              <Icon size={14} strokeWidth={1.6} className="text-text-faint mb-1" />
-              <span className="font-mono text-[22px] font-medium text-text tracking-[-0.03em]">{value}</span>
-              <span className="font-mono text-[10px] text-text-dim uppercase tracking-[0.06em]">{unit}</span>
-            </Card>
-          ))}
-        </div>
-
-        {/* Exercise breakdown */}
-        <div>
-          <p className="font-sans text-[11px] uppercase tracking-[0.12em] text-text-dim font-medium px-1 mb-2.5">Exercises</p>
-          <Card noPad>
-            {data.exerciseLines.map((e, i) => (
-              <div key={e.name}>
-                {i > 0 && <Divider />}
-                <div className="flex items-center justify-between px-4 py-3">
-                  <span className="font-serif text-[15px] text-text font-medium">{e.name}</span>
-                  <span className="font-mono text-[12px] text-text-dim tracking-[0.02em]">
-                    {e.sets} sets · {e.top}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </Card>
-        </div>
-
-        <Btn fullWidth onClick={onDone} className="mt-auto">Back to today</Btn>
-      </div>
-    </div>
-  )
-}
-
-// ─── Initial state loader ───────────────────────────────────────────────────────
-
-interface InitState {
-  type: WorkoutType
-  added: Exercise[]              // exercises beyond the day defaults (library-optional or custom)
-  log: LiveLog
-  note: string
-  notes: Record<string, string>
-  activeId: string | null
-  startedAt: number | null
-  editingId: string | null
-  started: boolean
-}
-
-function loadInitial(date: string, isToday: boolean, sessions: Session[]): InitState {
-  // 1. Resume an in-progress / partially-entered draft.
-  try {
-    const raw = localStorage.getItem(KEYS.workoutDraft(date))
-    if (raw) {
-      const d = JSON.parse(raw) as WorkoutDraft
-      if (d && d.log) {
-        return {
-          type: d.type,
-          added: d.customExercises ?? [],
-          log: d.log,
-          note: d.note ?? '',
-          notes: d.notes ?? {},
-          activeId: d.activeId ?? null,
-          startedAt: d.startedAt ?? null,
-          editingId: d.editingId ?? null,
-          started: true,
-        }
-      }
-    }
-  } catch {}
-
-  // 2. Past day with an existing saved session → edit it.
-  if (!isToday) {
-    const existing = sessions.find(s => s.date === date && s.finishedAt !== null)
-    if (existing) {
-      const type = existing.type
-      const defaults = planFor(type)
-      const log: LiveLog = {}
-      const notes: Record<string, string> = {}
-      const added: Exercise[] = []
-      existing.exercises.forEach(el => {
-        log[el.exerciseId] = el.sets.map(s => ({
-          done: s.done, expW: s.weight, expR: s.reps, actW: s.weight, actR: s.reps,
-        }))
-        if (el.note) notes[el.exerciseId] = el.note
-        // Anything not a default day lift is an "added" exercise (library-optional or custom).
-        if (!defaults.some(d => d.id === el.exerciseId)) {
-          const lib = exerciseById(el.exerciseId)
-          added.push(lib ?? {
-            id: el.exerciseId,
-            name: el.name ?? 'Custom exercise',
-            defaultSets: el.sets.length || 3,
-            defaultReps: '-',
-            category: 'isolation' as const,
-            day: [type], optional: true,
-            unit: el.unit ?? 'kg',
-          })
-        }
-      })
-      defaults.forEach(ex => { if (!log[ex.id]) log[ex.id] = prefillFor(ex, sessions).sets })
-      const ordered = [...defaults, ...added]
-      return {
-        type, added, log, notes,
-        note: existing.note ?? '',
-        activeId: ordered[0]?.id ?? null,
-        startedAt: existing.startedAt,
-        editingId: existing.id,
-        started: true,
-      }
-    }
-  }
-
-  // 3. Fresh.
-  const type = workoutTypeFor(date)
-  const exercises = planFor(type)
-  const log: LiveLog = {}
-  exercises.forEach(ex => { log[ex.id] = prefillFor(ex, sessions).sets })
-  return {
-    type, added: [], log, note: '', notes: {},
-    activeId: exercises[0]?.id ?? null,
-    startedAt: null, editingId: null,
-    started: !isToday,   // manual entry needs no Begin gate
-  }
-}
-
-// ─── Screen (per active date) ────────────────────────────────────────────────────
-
-function WorkoutForDate({ date, isToday }: { date: string; isToday: boolean }) {
+export default function Workout() {
   const navigate = useNavigate()
-  const location = useLocation()
-  const [sessions, setSessions] = useLocalStorage<Session[]>(KEYS.SESSIONS, [])
-  const mode: 'live' | 'manual' = isToday ? 'live' : 'manual'
+  const { activeDate } = useLogDate()
+  // Held up here because finishing a workout after midnight moves the app on to
+  // the new day, and its summary must survive that.
+  const [summary, setSummary] = useState<Session | null>(null)
 
-  // Lazy initialiser, not useRef(loadInitial(...)): that form re-runs the whole
-  // draft parse and history scan on every render and discards the result.
-  const [init] = useState<InitState>(() => loadInitial(date, isToday, sessions))
+  if (summary) return <WorkoutSummary session={summary} onDone={() => navigate('/today')} />
+  return <WorkoutForDate key={activeDate} date={activeDate} onFinish={setSummary} />
+}
 
-  const [type, setType] = useState<WorkoutType>(init.type)
-  const [added, setAdded] = useState<Exercise[]>(init.added)
-  const [log, setLog] = useState<LiveLog>(init.log)
-  const [note, setNote] = useState(init.note)
-  const [notes, setNotes] = useState<Record<string, string>>(init.notes)
-  const [activeId, setActiveId] = useState<string | null>(init.activeId)
-  const [editingId, setEditingId] = useState<string | null>(init.editingId)
-  const [started, setStarted] = useState(
-    init.started || !!(location.state as { start?: boolean } | null)?.start
-  )
-  const [elapsed, setElapsed] = useState(0)
-  const [summary, setSummary] = useState<SummaryData | null>(null)
-  const [showPicker, setShowPicker] = useState(false)
-  // Non-null while the picker is choosing a replacement for a skipped lift.
-  const [swapFor, setSwapFor] = useState<string | null>(null)
-  // Bumps waved off this session. Deliberately not persisted: next session
-  // recomputes from history, so an ignored offer returns if it is still earned.
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set())
-  // dropFromPlan/resetSkipStreak write straight to localStorage, so the plan
-  // needs an explicit nudge to re-read. One screen writing its own key does not
-  // warrant a storage-event listener.
-  const [planVersion, setPlanVersion] = useState(0)
-  const [showNote, setShowNote] = useState(!!init.note)
-  const [showDiscard, setShowDiscard] = useState(false)
-  const [historyFor, setHistoryFor] = useState<Exercise | null>(null)
+// ─── One day ─────────────────────────────────────────────────────────────────
+
+/** Decides what a day opens to: a workout under way, a saved one, or a new one. */
+function WorkoutForDate({ date, onFinish }: { date: string; onFinish: (s: Session) => void }) {
+  const navigate = useNavigate()
   const toast = useToast()
-  const bodyWeight = useMemo(() => latestBodyWeightKg(), [])
-  const startRef = useRef<number | null>(init.startedAt)
-  // Per-type stash so switching workout type (manual entry) doesn't lose what
-  // you already filled; switch back and it's restored.
-  const typeStash = useRef<Partial<Record<WorkoutType, { log: LiveLog; added: Exercise[]; notes: Record<string, string>; activeId: string | null }>>>({})
+  const { today } = useLogDate()
+  const [sessions, setSessions] = useLocalStorage<Session[]>(KEYS.SESSIONS, [])
+  const [draft, setDraft] = useLocalStorage<StoredDraft | null>(KEYS.workoutDraft(date), null)
+  const [type, setType] = useState(() => workoutTypeFor(date))
 
-  const exercises = useMemo(
-    () => [...planFor(type), ...added],
-    // planVersion is the re-read trigger; the plan itself lives in localStorage.
-    [type, added, planVersion],
-  )
+  // A day can hold more than one workout. The latest opens unless another is picked.
+  const [picked, setPicked] = useState<string | null>(null)
+  const saved = finished(sessions).filter(s => s.date === date)
+  const session = picked === 'new' ? undefined : saved.find(s => s.id === picked) ?? saved.at(-1)
 
-  // Recomputed from history rather than stored, so editing a past day corrects
-  // every offer automatically.
-  const bumps = useMemo(() => {
-    const out: Record<string, Bump> = {}
-    for (const ex of exercises) {
-      const b = prefillFor(ex, sessions).bump
-      if (b) out[ex.id] = b
-    }
-    return out
-  }, [exercises, sessions])
+  // Nothing is stored until something changes, so looking at a day leaves no trace.
+  const w = useMemo(() => {
+    if (draft) return resumeDraft(draft, today)
+    if (session) return editSession(session)
+    return date === today ? null : newWorkout(date, workoutTypeFor(date), 'manual', sessions)
+  }, [draft, session, date, today, sessions])
 
-  const streaks = useMemo(() => {
-    const out: Record<string, number> = {}
-    for (const ex of exercises) out[ex.id] = skipStreak(ex.id)
-    return out
-  }, [exercises, planVersion])
-
-  // Timer (live only)
-  useEffect(() => {
-    if (!started || mode !== 'live') return
-    if (startRef.current === null) startRef.current = Date.now()
-    const id = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startRef.current!) / 1000))
-    }, 1000)
-    return () => clearInterval(id)
-  }, [started, mode])
-
-  // Auto-save draft on every meaningful change (this is the reload-safety fix).
-  useEffect(() => {
-    if (!started) return
-    const draft: WorkoutDraft = {
-      date, type, mode,
-      startedAt: startRef.current,
-      customExercises: added, log, note, notes, activeId, editingId,
-      updatedAt: Date.now(),
-    }
-    try {
-      localStorage.setItem(KEYS.workoutDraft(date), JSON.stringify(draft))
-    } catch (err) {
-      console.warn('failed to persist workout draft', err)
-    }
-  }, [started, date, type, mode, added, log, note, notes, activeId, editingId])
-
-  const clearDraft = () => {
-    try { localStorage.removeItem(KEYS.workoutDraft(date)) } catch {}
-  }
-
-  const totalSets = exercises.reduce((a, e) => a + (log[e.id]?.length ?? e.defaultSets), 0)
-  const doneSets  = exercises.reduce((a, e) => a + (log[e.id]?.filter(s => s.done).length ?? 0), 0)
-  const volume    = exercises.reduce(
-    (acc, e) =>
-      acc + (log[e.id] ?? []).filter(s => s.done).reduce(
-        (a, s) => a + setVolume({ weight: s.actW, reps: s.actR, done: true }, e.unit ?? 'kg', bodyWeight),
-        0,
-      ),
-    0,
-  )
-
-  const updateSet = (id: string, setIdx: number, ns: LiveSet) => {
-    setLog(prev => ({ ...prev, [id]: prev[id].map((s, i) => (i === setIdx ? ns : s)) }))
-  }
-
-  const logSet = (id: string, setIdx: number) => {
-    setLog(prev => ({ ...prev, [id]: prev[id].map((s, i) => (i === setIdx ? { ...s, done: true } : s)) }))
-    navigator.vibrate?.(15)
-    const currentSets = log[id] || []
-    const allDoneAfter = currentSets.every((s, i) => i === setIdx || s.done)
-    if (allDoneAfter) {
-      const curPos = exercises.findIndex(e => e.id === id)
-      const next = exercises[curPos + 1]
-      if (next) setTimeout(() => setActiveId(next.id), 200)
-    }
-  }
-
-  const unlogSet = (id: string, setIdx: number) => {
-    setLog(prev => ({ ...prev, [id]: prev[id].map((s, i) => (i === setIdx ? { ...s, done: false } : s)) }))
-  }
-
-  const addSet = (id: string) => {
-    setLog(prev => {
-      const existing = prev[id] || []
-      const ref = existing[existing.length - 1] ?? { expW: 20, expR: 10, actW: 20, actR: 10, done: false }
-      return { ...prev, [id]: [...existing, { done: false, expW: ref.actW, expR: ref.actR, actW: ref.actW, actR: ref.actR }] }
-    })
-  }
-
-  const skipExercise = (id: string) => {
-    setLog(prev => ({ ...prev, [id]: (prev[id] || []).map(s => ({ ...s, done: false })) }))
-    const curPos = exercises.findIndex(e => e.id === id)
-    const next = exercises[curPos + 1]
-    setActiveId(next ? next.id : null)
-  }
-
-  const closePicker = () => { setShowPicker(false); setSwapFor(null) }
-
-  const handlePick = (ex: Exercise, wasExisting: boolean) => {
-    // Swapping replaces a lift in the day's saved plan, permanently. A lift
-    // added ad-hoc this session is not in the plan, so it is swapped in the
-    // session's own list instead, otherwise the row would silently stay put
-    // while the toast claimed otherwise.
-    if (swapFor) {
-      const inPlan = planFor(type).some(e => e.id === swapFor)
-      if (inPlan) swapInPlan(type, swapFor, ex.id)
-      else setAdded(prev => prev.map(e => (e.id === swapFor ? ex : e)))
-      setLog(prev => {
-        const { [swapFor]: _gone, ...rest } = prev
-        return { ...rest, [ex.id]: prefillFor(ex, sessions).sets }
-      })
-      resetSkipStreak(swapFor)
-      setPlanVersion(v => v + 1)
-      setActiveId(ex.id)
-      toast({ message: `Swapped in ${ex.name}` })
-      closePicker()
-      return
-    }
-    if (exercises.some(e => e.id === ex.id)) { setActiveId(ex.id); closePicker(); return }
-    setAdded(prev => [...prev, ex])
-    setLog(prev => ({ ...prev, [ex.id]: prefillFor(ex, sessions).sets }))
-    setActiveId(ex.id)
-    if (!wasExisting) toast({ message: `${ex.name} saved to your library` })
-    closePicker()
-  }
-
-  // Take an earned load increase: weight up, reps back to the bottom of the
-  // range. The inputs were never pre-filled with it, so nothing is overwritten
-  // unless the lifter asks for it.
-  const acceptBump = (ex: Exercise, bump: Bump) => {
-    const range = parseRepRange(ex.defaultReps)
-    setLog(prev => ({ ...prev, [ex.id]: applyBump(prev[ex.id] ?? [], bump, range?.min ?? 8) }))
-    setDismissed(prev => new Set(prev).add(ex.id))
-    navigator.vibrate?.(15)
-  }
-
-  const keepInPlan = (id: string) => { resetSkipStreak(id); setPlanVersion(v => v + 1) }
-
-  const dropLift = (id: string) => {
-    const name = exerciseById(id)?.name ?? 'Exercise'
-    const inPlan = planFor(type).some(e => e.id === id)
-    // Dropping edits the saved plan, not just this session, so it gets a way back.
-    const planBefore = planIdsFor(type)
-    const setsBefore = log[id]
-    if (inPlan) dropFromPlan(type, id)
-    else resetSkipStreak(id)
-    setLog(prev => { const { [id]: _gone, ...rest } = prev; return rest })
-    setAdded(prev => prev.filter(e => e.id !== id))
-    setPlanVersion(v => v + 1)
-    toast({
-      message: `${name} removed from ${type.toLowerCase()} days`,
-      actionLabel: 'Undo',
-      onAction: () => {
-        if (inPlan) setPlan(type, planBefore)
-        else { const ex = exerciseById(id); if (ex) setAdded(prev => [...prev, ex]) }
-        if (setsBefore) setLog(prev => ({ ...prev, [id]: setsBefore }))
-        setPlanVersion(v => v + 1)
-      },
-    })
-  }
-
-  // Switch workout type for a manual entry. Non-destructive: the current type's
-  // entries are stashed and restored if you switch back.
-  const changeType = (next: WorkoutType) => {
-    if (next === type) return
-    typeStash.current[type] = { log, added, notes, activeId }
-    try { localStorage.setItem(KEYS.dayOverride(date), JSON.stringify(next)) } catch {}
-
-    const stash = typeStash.current[next]
-    if (stash) {
-      setLog(stash.log)
-      setAdded(stash.added)
-      setNotes(stash.notes)
-      setActiveId(stash.activeId)
-    } else {
-      const ex = planFor(next)
-      const nl: LiveLog = {}
-      ex.forEach(e => { nl[e.id] = prefillFor(e, sessions).sets })
-      setLog(nl)
-      setAdded([])
-      setNotes({})
-      setActiveId(ex[0]?.id ?? null)
-    }
-    setType(next)
-    setEditingId(null)
-  }
-
-  const finishWorkout = useCallback(() => {
-    const now = Date.now()
-    const noon = parseKey(date).getTime() + 12 * 3600 * 1000
-    const startedAt = mode === 'manual' ? noon : (startRef.current ?? now)
-    const finishedAt = mode === 'manual' ? noon : now
-    const id = editingId ?? crypto.randomUUID()
-
-    const session: Session = {
-      id, date, type, startedAt, finishedAt,
-      note: note.trim() || undefined,
-      exercises: exercises.map(ex => {
-        const sets = (log[ex.id] || []).map(s => ({ weight: s.actW, reps: s.actR, done: s.done }))
-        const skipped = sets.length > 0 && sets.every(s => !s.done)
-        return {
-          exerciseId: ex.id,
-          name: ex.name,
-          unit: ex.unit ?? 'kg',
-          sets, skipped,
-          note: notes[ex.id]?.trim() || undefined,
-        }
-      }),
-    }
-
-    setSessions(prev => {
-      const idx = prev.findIndex(s => s.id === id)
-      if (idx === -1) return [...prev, session]
-      const copy = [...prev]; copy[idx] = session; return copy
-    })
-    clearDraft()
-
-    // Track lifts the plan keeps listing but the lifter keeps walking past.
-    // Counting "no completed sets" rather than the `skipped` flag is deliberate:
-    // the real logs contain a deadlift that was never flagged skipped and still
-    // had zero completed sets across fifteen sessions.
-    for (const ex of exercises) {
-      if ((log[ex.id] ?? []).some(s => s.done)) resetSkipStreak(ex.id)
-      else bumpSkipStreak(ex.id)
-    }
-
-    const prs = exercises
-      .filter(ex => (log[ex.id] || []).some(s => s.done && beatsExpected(s)))
-      .map(e => e.name)
-    const exerciseLines = exercises.map(ex => {
-      const unit = ex.unit ?? 'kg'
-      const done = (log[ex.id] || []).filter(s => s.done)
-      const top = done.reduce<LiveSet | null>(
-        (best, s) => (best == null || s.actW > best.actW || (s.actW === best.actW && s.actR > best.actR) ? s : best),
-        null,
-      )
-      return {
-        name: ex.name,
-        sets: done.length,
-        top: top ? formatSet({ weight: top.actW, reps: top.actR, done: true }, unit) : '-',
-      }
-    }).filter(e => e.sets > 0)
-
-    setSummary({
-      type,
-      durationMin: Math.round((now - (startRef.current ?? now)) / 60000),
-      volume,
-      doneSets,
-      totalSets,
-      prs,
-      exerciseLines,
-      manual: mode === 'manual',
-    })
-  }, [date, type, mode, editingId, exercises, log, note, notes, volume, doneSets, totalSets, setSessions])
-
-  if (summary) {
-    return <SummaryOverlay data={summary} onDone={() => navigate('/today')} />
-  }
-
-  // Live "Begin" gate (today, fresh, not yet started)
-  if (mode === 'live' && !started) {
+  if (!w) {
     return (
       <div className="pt-6 pb-8 flex flex-col gap-4">
         <DateStrip />
@@ -889,43 +76,225 @@ function WorkoutForDate({ date, isToday }: { date: string; isToday: boolean }) {
             {type.toLowerCase()} day
           </h1>
         </div>
+        <TypePicker value={type} onChange={setType} />
         <Card>
-          <p className="font-sans text-[14px] text-text-dim leading-[22px]">{DAY_LABELS[type]}</p>
+          <p className="font-sans text-[14px] text-text-dim leading-[22px]">{DAY_MUSCLES[type]}</p>
           <p className="font-mono text-[11px] text-text-faint mt-2 tracking-[0.04em]">
             {planFor(type).length} exercises · tap Begin when you're ready
           </p>
         </Card>
-        <Btn fullWidth onClick={() => setStarted(true)}>
+        <Btn fullWidth onClick={() => startWorkout(date, type, sessions)}>
           Begin workout <ArrowRight size={16} strokeWidth={1.6} />
         </Btn>
-        <button
-          onClick={() => navigate('/today')}
-          className="w-full py-2.5 bg-transparent border-none font-sans text-[12px] text-text-dim uppercase tracking-[0.06em] cursor-pointer"
-        >
-          Back
-        </button>
+        <button onClick={() => navigate('/today')} className={quietButton}>Back</button>
       </div>
     )
   }
 
+  const change = (fn: (w: WorkoutDraft) => WorkoutDraft) =>
+    setDraft(stored => ({ ...fn(stored ? resumeDraft(stored, today) : w), updatedAt: Date.now() }))
+
+  const discard = () => removeKey(KEYS.workoutDraft(date))
+
+  const save = () => {
+    const done = toSession(w, sessions)
+    const kept = setSessions(prev => prev.some(s => s.id === done.id)
+      ? prev.map(s => (s.id === done.id ? done : s))
+      : [...prev, done])
+    if (!kept) return
+    discard()
+    if (w.editingId) {
+      toast({ message: 'Changes saved' })
+    } else {
+      countSkips(done)
+      onFinish(done)
+    }
+  }
+
+  const remove = () => {
+    const gone = sessions.find(s => s.id === w.editingId)
+    setSessions(prev => prev.filter(s => s.id !== w.editingId))
+    discard()
+    navigate('/today')
+    if (gone) toast({
+      message: 'Workout deleted',
+      actionLabel: 'Undo',
+      onAction: () => setSessions(prev => prev.some(s => s.id === gone.id) ? prev : [...prev, gone]),
+    })
+  }
+
   return (
     <div className="pt-6 pb-8 flex flex-col gap-3.5">
-      {/* ── Discard confirm modal ── */}
-      {showDiscard && (
+      <DateStrip />
+      {saved.length > 1 && !draft && (
+        <div className="flex gap-1.5">
+          {saved.map(s => (
+            <Choice key={s.id} on={s === session} onClick={() => setPicked(s.id)}>
+              {s.type} · {format(s.startedAt, 'h:mm a')}
+            </Choice>
+          ))}
+        </div>
+      )}
+      <WorkoutEditor
+        key={w.id}
+        w={w}
+        changed={!!draft}
+        sessions={sessions}
+        change={change}
+        onSave={save}
+        onDiscard={() => { discard(); if (!w.editingId) navigate('/today') }}
+        onDelete={remove}
+        onAnother={() => setPicked('new')}
+      />
+    </div>
+  )
+}
+
+function Choice({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={on}
+      className={[
+        'flex-1 py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.06em] cursor-pointer transition-colors',
+        on
+          ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
+          : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
+      ].join(' ')}
+    >
+      {children}
+    </button>
+  )
+}
+
+function TypePicker({ value, onChange }: { value: WorkoutType; onChange: (t: WorkoutType) => void }) {
+  return (
+    <div className="flex gap-1.5">
+      {TYPES.map(t => <Choice key={t} on={t === value} onClick={() => onChange(t)}>{t}</Choice>)}
+    </div>
+  )
+}
+
+/** Time since the start. On its own, so the rest of the screen isn't redrawn every second. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  const seconds = Math.max(0, Math.floor((now - since) / 1000))
+  const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+  return <>{(parts[0] ? parts : parts.slice(1)).map((n, i) => (i ? String(n).padStart(2, '0') : n)).join(':')}</>
+}
+
+// ─── One workout ─────────────────────────────────────────────────────────────
+
+function WorkoutEditor({ w, changed, sessions, change, onSave, onDiscard, onDelete, onAnother }: {
+  w: WorkoutDraft
+  /** There is something to save or throw away. */
+  changed: boolean
+  sessions: Session[]
+  change: (fn: (w: WorkoutDraft) => WorkoutDraft) => void
+  onSave: () => void
+  onDiscard: () => void
+  onDelete: () => void
+  onAnother: () => void
+}) {
+  const toast = useToast()
+  const [streaks] = useLocalStorage<Record<string, number>>(KEYS.SKIP_STREAKS, {})
+  const [open, setOpen] = useState(() => nextLift(w, null))
+  // The picker, adding a lift or choosing one to take another's place.
+  const [picking, setPicking] = useState<{ insteadOf?: Exercise } | null>(null)
+  const [historyFor, setHistoryFor] = useState<Exercise | null>(null)
+  // Increases waved off. Not stored: the offer returns next time if it's still earned.
+  const [waved, setWaved] = useState<string[]>([])
+  const [showNote, setShowNote] = useState(w.note !== '')
+  const [asking, setAsking] = useState<'discard' | 'delete' | null>(null)
+
+  const editing = w.editingId !== null
+  const live = w.mode === 'live'
+
+  const before = useMemo(() => sessionsBefore(w, sessions), [w.id, w.date, sessions])
+  const best = useMemo(() => {
+    const best = new Map<string, number>()
+    prEvents(before, best)
+    return best
+  }, [before])
+  const result = useMemo(() => toSession(w, sessions), [w, sessions])
+  const records = new Set(prEvents([result], new Map(best)).map(e => e.log.exerciseId))
+
+  const done = doneSets(w)
+  const total = w.exercises.reduce((n, ex) => n + (w.log[ex.id]?.length ?? 0), 0)
+  const volume = `${Math.round(sessionVolume(result)).toLocaleString()} kg`
+
+  const setSets = (id: string, sets: LiveSet[]) => {
+    const next = nextLift(w, id)
+    const justFinished = sets.every(s => s.done) && !w.log[id]?.every(s => s.done)
+    change(w => ({ ...w, log: { ...w.log, [id]: sets } }))
+    if (justFinished && next) setTimeout(() => setOpen(cur => (cur === id ? next : cur)), 200)
+  }
+
+  const pick = (ex: Exercise, wasExisting: boolean) => {
+    const old = picking?.insteadOf
+    setPicking(null)
+    setOpen(ex.id)
+    if (w.exercises.some(e => e.id === ex.id)) return
+    if (old) {
+      // Swapping a planned lift changes the plan for good, not just today.
+      if (planIdsFor(w.type).includes(old.id)) swapInPlan(w.type, old.id, ex.id)
+      else resetSkipStreak(old.id)
+      toast({ message: `Swapped in ${ex.name}` })
+    } else if (!wasExisting) {
+      toast({ message: `${ex.name} saved to your library` })
+    }
+    change(w => ({
+      ...w,
+      exercises: old ? w.exercises.map(e => (e.id === old.id ? ex : e)) : [...w.exercises, ex],
+      log: { ...w.log, [ex.id]: prefillFor(ex, before).sets },
+    }))
+  }
+
+  const drop = (ex: Exercise) => {
+    const plan = planIdsFor(w.type)
+    const planned = plan.includes(ex.id)
+    const at = w.exercises.indexOf(ex)
+    if (planned) dropFromPlan(w.type, ex.id)
+    else resetSkipStreak(ex.id)
+    change(w => ({ ...w, exercises: w.exercises.filter(e => e.id !== ex.id) }))
+    toast({
+      message: `${ex.name} removed${planned ? ` from ${w.type.toLowerCase()} days` : ''}`,
+      actionLabel: 'Undo',
+      onAction: () => {
+        if (planned) setPlan(w.type, plan)
+        // The workout may have been finished or thrown away since.
+        if (readDraft(w.date)) change(w => ({
+          ...w, exercises: [...w.exercises.slice(0, at), ex, ...w.exercises.slice(at)],
+        }))
+      },
+    })
+  }
+
+  return (
+    <>
+      {asking === 'discard' && (
         <Confirm
-          title={editingId ? 'Discard changes?' : 'Discard session?'}
+          title={editing ? 'Discard changes?' : 'Discard session?'}
           action="Discard"
           cancel="Keep going"
-          onConfirm={() => { clearDraft(); navigate('/today') }}
-          onClose={() => setShowDiscard(false)}
+          onConfirm={() => { setAsking(null); onDiscard() }}
+          onClose={() => setAsking(null)}
         >
-          {editingId
+          {editing
             ? 'Your edits to this entry will be lost. The saved version stays as it was.'
             : "Nothing will be saved. This session won't appear in your history."}
         </Confirm>
       )}
-
-      {/* ── Lift history ── */}
+      {asking === 'delete' && (
+        <Confirm title="Delete this workout?" action="Delete" onConfirm={onDelete} onClose={() => setAsking(null)}>
+          It will be removed from your history, records and charts.
+        </Confirm>
+      )}
       {historyFor && (
         <ExerciseHistorySheet
           name={historyFor.name}
@@ -935,111 +304,94 @@ function WorkoutForDate({ date, isToday }: { date: string; isToday: boolean }) {
           onClose={() => setHistoryFor(null)}
         />
       )}
-
-      {showPicker && (
+      {picking && (
         <ExercisePicker
-          type={type}
-          title={swapFor ? `Swap ${exerciseById(swapFor)?.name ?? 'exercise'}` : 'Add exercise'}
-          present={new Set(exercises.map(e => e.id))}
-          onPick={handlePick}
-          onClose={closePicker}
+          type={w.type}
+          title={picking.insteadOf ? `Swap ${picking.insteadOf.name}` : 'Add exercise'}
+          present={new Set(w.exercises.map(e => e.id))}
+          onPick={pick}
+          onClose={() => setPicking(null)}
         />
       )}
-
-      <DateStrip />
 
       {/* ── Header ── */}
       <div className="flex justify-between items-end">
         <div>
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.14em] flex items-center gap-1.5">
-            {mode === 'manual'
-              ? <>{editingId ? <><Pencil size={11} strokeWidth={2} /> Editing</> : 'Manual entry'} · {format(parseKey(date), 'EEE MMM d')}</>
-              : 'In session'}
+          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.14em]">
+            {live ? 'In session' : `${!editing ? 'Manual entry' : changed ? 'Editing' : 'Saved'} · ${format(parseKey(w.date), 'EEE MMM d')}`}
           </p>
           <h1 className="font-serif text-[30px] leading-[34px] text-text font-medium tracking-[-0.04em] mt-1 capitalize">
-            {type.toLowerCase()} day
+            {w.type.toLowerCase()} day
           </h1>
-          <button
-            onClick={() => setShowDiscard(true)}
-            className="mt-1 bg-transparent border-none font-mono text-[10px] text-text-faint uppercase tracking-[0.08em] cursor-pointer hover:text-danger transition-colors p-0"
-          >
-            {editingId ? 'Discard changes' : 'Discard session'}
-          </button>
+          {changed && (
+            <button
+              onClick={() => setAsking('discard')}
+              className="mt-1 bg-transparent border-none font-mono text-[10px] text-text-faint uppercase tracking-[0.08em] cursor-pointer hover:text-danger transition-colors p-0"
+            >
+              {editing ? 'Discard changes' : 'Discard session'}
+            </button>
+          )}
         </div>
-        {mode === 'live' ? (
+        {live && w.startedAt !== null && (
           <div className="text-right">
             <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.1em]">Elapsed</p>
-            <p className="font-mono text-[24px] text-text font-medium tracking-[-0.02em]">{fmtElapsed(elapsed)}</p>
+            <p className="font-mono text-[24px] text-text font-medium tracking-[-0.02em]">
+              <Elapsed since={w.startedAt} />
+            </p>
           </div>
-        ) : null}
+        )}
       </div>
 
-      {/* ── Manual type selector ── */}
-      {mode === 'manual' && (
-        <div className="flex gap-1.5">
-          {(['PUSH', 'PULL', 'LEGS'] as const).map(t => (
-            <button
-              key={t}
-              onClick={() => { if (t !== type) changeType(t) }}
-              className={[
-                'flex-1 py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.06em] cursor-pointer transition-colors',
-                t === type
-                  ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
-                  : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
-              ].join(' ')}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
+      {!live && <TypePicker value={w.type} onChange={t => change(w => changeType(w, t, sessions))} />}
 
       {/* ── Progress bar ── */}
       <div>
         <div className="flex justify-between items-center mb-1.5 font-mono text-[10px] text-text-dim uppercase tracking-[0.08em]">
-          <span>Sets · {doneSets}/{totalSets}</span>
-          <span>Volume · <span className="text-text">{Math.round(volume).toLocaleString()} kg</span></span>
+          <span>Sets · {done}/{total}</span>
+          <span>Volume · <span className="text-text">{volume}</span></span>
         </div>
         <div className="h-[3px] rounded-pill bg-panel-inset overflow-hidden">
           <div
             className="h-full bg-accent transition-all duration-300 ease-out"
-            style={{ width: `${totalSets > 0 ? (doneSets / totalSets) * 100 : 0}%` }}
+            style={{ width: `${total > 0 ? (done / total) * 100 : 0}%` }}
           />
         </div>
       </div>
 
-      {/* ── Exercise list ── */}
+      {/* ── Lifts ── */}
       <div className="flex flex-col gap-2.5">
-        {exercises.map((ex, i) => (
-          <ExerciseCard
-            key={ex.id}
-            exercise={ex}
-            idx={i}
-            isActive={activeId === ex.id}
-            onSelect={() => setActiveId(activeId === ex.id ? null : ex.id)}
-            sets={log[ex.id] || []}
-            onUpdateSet={(si, ns) => updateSet(ex.id, si, ns)}
-            onLog={si => logSet(ex.id, si)}
-            onUnlog={si => unlogSet(ex.id, si)}
-            onAddSet={() => addSet(ex.id)}
-            onSkip={() => skipExercise(ex.id)}
-            bump={dismissed.has(ex.id) ? null : bumps[ex.id] ?? null}
-            onAcceptBump={b => acceptBump(ex, b)}
-            onDismissBump={() => setDismissed(prev => new Set(prev).add(ex.id))}
-            streak={streaks[ex.id] ?? 0}
-            onKeep={() => keepInPlan(ex.id)}
-            onDrop={() => dropLift(ex.id)}
-            onSwap={() => { setSwapFor(ex.id); setShowPicker(true) }}
-            onHistory={() => setHistoryFor(ex)}
-            note={notes[ex.id] ?? ''}
-            onNote={v => setNotes(prev => ({ ...prev, [ex.id]: v }))}
-          />
-        ))}
+        {w.exercises.map((ex, i) => {
+          const { last, bump } = prefillFor(ex, before)
+          const sets = w.log[ex.id] ?? []
+          return (
+            <ExerciseCard
+              key={ex.id}
+              exercise={ex}
+              number={i + 1}
+              open={open === ex.id}
+              onToggle={() => setOpen(open === ex.id ? null : ex.id)}
+              sets={sets}
+              onSets={next => setSets(ex.id, next)}
+              last={last}
+              isRecord={records.has(ex.id)}
+              note={w.notes[ex.id] ?? ''}
+              onNote={v => change(w => ({ ...w, notes: { ...w.notes, [ex.id]: v } }))}
+              onHistory={() => setHistoryFor(ex)}
+              onSkip={() => setOpen(nextLift(w, ex.id))}
+              bump={editing || waved.includes(ex.id) ? null : bump}
+              onBump={() => setSets(ex.id, applyBump(sets, bump!, parseRepRange(ex.defaultReps)?.min ?? 8))}
+              onWaveOff={() => setWaved(ids => [...ids, ex.id])}
+              skippedFor={editing ? 0 : streaks[ex.id] ?? 0}
+              onKeep={() => resetSkipStreak(ex.id)}
+              onDrop={() => drop(ex)}
+              onSwap={() => setPicking({ insteadOf: ex })}
+            />
+          )
+        })}
       </div>
 
-      {/* ── Add exercise (picker) ── */}
       <button
-        onClick={() => setShowPicker(true)}
+        onClick={() => setPicking({})}
         className="w-full py-3.5 rounded-card-lg bg-transparent border border-dashed border-[var(--color-panel-border)] text-text-dim font-sans text-xs uppercase tracking-[0.08em] font-medium flex items-center justify-center gap-2 cursor-pointer"
       >
         <Plus size={14} strokeWidth={1.8} /> Add exercise
@@ -1047,45 +399,46 @@ function WorkoutForDate({ date, isToday }: { date: string; isToday: boolean }) {
 
       {/* ── Workout note ── */}
       {showNote ? (
-        <div className="bg-panel border border-[var(--color-panel-border)] rounded-card-lg p-4 flex flex-col gap-2">
-          <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.08em] flex items-center gap-1.5">
+        <label className="bg-panel border border-[var(--color-panel-border)] rounded-card-lg p-4 flex flex-col gap-2">
+          <span className="font-mono text-[10px] text-text-dim uppercase tracking-[0.08em] flex items-center gap-1.5">
             <StickyNote size={12} strokeWidth={1.7} /> Workout note
-          </p>
+          </span>
           <textarea
-            value={note}
-            onChange={e => setNote(e.target.value)}
+            value={w.note}
+            onChange={e => { const note = e.target.value; change(w => ({ ...w, note })) }}
             rows={2}
             placeholder="e.g. Felt strong today. Trainer: please check my squat depth."
-            className="bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3 py-2.5 font-sans text-[14px] text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors resize-none"
+            className={`${fieldClass} resize-none`}
           />
-        </div>
+        </label>
       ) : (
-        <button
-          onClick={() => setShowNote(true)}
-          className="w-full py-2.5 bg-transparent border-none font-sans text-[12px] text-text-dim uppercase tracking-[0.06em] cursor-pointer flex items-center justify-center gap-1.5"
-        >
+        <button onClick={() => setShowNote(true)} className={quietButton}>
           <StickyNote size={13} strokeWidth={1.7} /> Add workout note
         </button>
       )}
 
       {/* ── Finish / Save ── */}
-      {doneSets === 0 && (
+      {done === 0 && (
         <p className="-mb-2 text-center font-sans text-[12px] text-text-dim">
           Log at least one set to save this workout.
         </p>
       )}
-      <Btn fullWidth onClick={finishWorkout} disabled={doneSets === 0}>
-        {mode === 'manual'
-          ? <>{editingId ? 'Save changes' : 'Save entry'} · {Math.round(volume).toLocaleString()} kg</>
-          : <>Finish workout · {Math.round(volume).toLocaleString()} kg</>}
-        <ArrowRight size={16} strokeWidth={1.6} />
-      </Btn>
-    </div>
+      {(changed || !editing) && (
+        <Btn fullWidth onClick={onSave} disabled={done === 0}>
+          {live ? 'Finish workout' : editing ? 'Save changes' : 'Save entry'} · {volume}
+          <ArrowRight size={16} strokeWidth={1.6} />
+        </Btn>
+      )}
+      {editing && !changed && (
+        <Btn variant="secondary" fullWidth onClick={onAnother}>
+          <Plus size={14} strokeWidth={1.8} /> Log another workout
+        </Btn>
+      )}
+      {editing && (
+        <button onClick={() => setAsking('delete')} className={`${quietButton} hover:text-danger transition-colors`}>
+          <Trash2 size={13} strokeWidth={1.8} /> Delete workout
+        </button>
+      )}
+    </>
   )
-}
-
-export default function Workout() {
-  const { activeDate, isToday } = useLogDate()
-  // Remount on date change so all per-day state re-initialises from its draft/session.
-  return <WorkoutForDate key={activeDate} date={activeDate} isToday={isToday} />
 }

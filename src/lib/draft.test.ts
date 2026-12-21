@@ -2,17 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { currentDay, unfinishedDraft } from './draft'
 import { KEYS, writeJSON } from './storage'
 import { memoryStorage } from './__fixtures__/memoryStorage'
-import type { WorkoutDraft } from './types'
+import type { StoredDraft } from './types'
 
 const at = (date: string, time: string) => new Date(`${date}T${time}:00`).getTime()
 
-function saveDraft(date: string, patch: Partial<WorkoutDraft> = {}, done = true): void {
+function saveDraft(date: string, patch: Partial<StoredDraft> = {}, done = true): void {
   writeJSON(KEYS.workoutDraft(date), {
-    date, type: 'PUSH', mode: 'live', startedAt: at(date, '18:00'), customExercises: [], activeId: null,
-    log: { 'bench-press': [{ done, expW: 60, expR: 8, actW: 60, actR: 8 }] },
-    editingId: null, updatedAt: at(date, '19:00'),
+    date, type: 'PUSH', mode: 'live', updatedAt: at(date, '19:00'),
+    log: { 'bench-press': [{ done, actW: 60, actR: 8 }] },
     ...patch,
-  } satisfies WorkoutDraft)
+  } satisfies StoredDraft)
 }
 
 describe('which day it is', () => {

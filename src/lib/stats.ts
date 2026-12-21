@@ -2,7 +2,7 @@ import { exerciseById } from './library'
 import { KEYS, readJSON } from './storage'
 import type { Session, SetEntry, ExerciseLog, LoadUnit, MeasurementEntry } from './types'
 
-// ─── Units ───────────────────────────────────────────────────────────────────
+// ─── What was logged ─────────────────────────────────────────────────────────
 
 // Resolved per call rather than cached at import time: a module-level map built
 // from the seed catalog can never see a custom lift, so every bodyweight custom
@@ -14,6 +14,17 @@ export function unitFor(exerciseId: string): LoadUnit {
 // Prefer the unit captured at log time (survives library edits & custom lifts).
 export function logUnit(log: ExerciseLog): LoadUnit {
   return log.unit ?? unitFor(log.exerciseId)
+}
+
+// The same for the name. The raw id is a last resort, for lifts logged before
+// names were stored.
+export function exerciseName(log: ExerciseLog): string {
+  return log.name ?? exerciseById(log.exerciseId)?.name ?? log.exerciseId
+}
+
+/** Finished sessions, oldest first. */
+export function finished(sessions: Session[]): Session[] {
+  return sessions.filter(s => s.finishedAt !== null).sort((a, b) => a.startedAt - b.startedAt)
 }
 
 // ─── Body weight ─────────────────────────────────────────────────────────────
@@ -45,6 +56,11 @@ export function setVolume(set: SetEntry, unit: LoadUnit, bodyWeightKg: number): 
   if (unit === 'time') return 0
   const load = unit === 'bodyweight' ? bodyWeightKg + set.weight : set.weight
   return load * set.reps
+}
+
+/** Minutes a session took. Zero when its times were never recorded. */
+export function sessionMinutes(s: Session): number {
+  return Math.round(((s.finishedAt ?? s.startedAt) - s.startedAt) / 60_000)
 }
 
 export function sessionVolume(s: Session, bodyWeightKg = latestBodyWeightKg()): number {
@@ -90,7 +106,51 @@ export function topSet(ex: ExerciseLog): SetEntry | null {
   return done.reduce((best, st) => (isBetterSet(st, best) ? st : best))
 }
 
+// ─── Personal records ────────────────────────────────────────────────────────
+
+export interface PREvent {
+  session: Session
+  log: ExerciseLog
+  /** Estimated 1RM in kg, or seconds for a hold. */
+  value: number
+}
+
+/**
+ * Every personal record, oldest first. This is the only rule for what counts as
+ * one: a lift beating its own best so far. The first time a lift is logged only
+ * sets that best, and less than half a kilo is rounding, not a record.
+ *
+ * `best` holds the best of each lift, and is kept up to date on the way. Pass
+ * one in to carry on from it.
+ */
+export function prEvents(sessions: Session[], best = new Map<string, number>()): PREvent[] {
+  const bodyWeight = latestBodyWeightKg()
+  const events: PREvent[] = []
+  for (const session of finished(sessions)) {
+    for (const log of session.exercises) {
+      const value = liftScore(log, bodyWeight)
+      if (value === null) continue
+      const key = `${log.exerciseId} ${logUnit(log)}`
+      const before = best.get(key)
+      if (before !== undefined && value <= before + 0.5) continue
+      best.set(key, value)
+      if (before !== undefined) events.push({ session, log, value })
+    }
+  }
+  return events
+}
+
+/** How good a lift was in one session: its best estimated 1RM, or its longest hold in seconds. */
+export function liftScore(log: ExerciseLog, bodyWeightKg = latestBodyWeightKg()): number | null {
+  return logUnit(log) === 'time' ? topSet(log)?.reps ?? null : bestE1RM(log, bodyWeightKg)
+}
+
 // ─── Formatting ──────────────────────────────────────────────────────────────
+
+/** A lift's score: "82 kg", or "45s" for a hold. */
+export function formatScore(value: number, unit: LoadUnit): string {
+  return unit === 'time' ? `${value}s` : `${Math.round(value)} kg`
+}
 
 // How a set reads to a human: "62.5 kg × 8", "BW+10 × 8", "45s".
 export function formatSet(set: SetEntry, unit: LoadUnit): string {
@@ -98,7 +158,3 @@ export function formatSet(set: SetEntry, unit: LoadUnit): string {
   if (unit === 'bodyweight') return `${set.weight > 0 ? `BW+${set.weight}` : 'BW'} × ${set.reps}`
   return `${set.weight} kg × ${set.reps}`
 }
-
-// Both moved to progression.ts to keep the module graph acyclic; re-exported
-// here so existing importers need no change.
-export { stepFor, unitLabels } from './progression'

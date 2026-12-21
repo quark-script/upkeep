@@ -232,30 +232,36 @@ export interface Settings {
   proteinTargetG?: number   // daily protein goal in grams; absent = derived from body weight
 }
 
-// Live set state during an active workout session
+// One set on the workout screen.
 export interface LiveSet {
   done: boolean
-  expW: number  // expected weight (from last session)
-  expR: number  // expected reps
-  actW: number  // actual weight (user input)
-  actR: number  // actual reps
+  actW: number  // weight
+  actR: number  // reps, or seconds for a hold
 }
 
-// In-progress workout log, keyed by exerciseId (robust across list changes).
+// The sets on the workout screen, keyed by exerciseId.
 export type LiveLog = Record<string, LiveSet[]>
 
 // A workout in progress (live today) or being entered/edited (past day),
-// auto-saved to localStorage so a reload never loses logged sets.
+// saved on every change so a reload never loses logged sets.
 export interface WorkoutDraft {
+  id: string                   // the id its session is saved under
   date: string                 // yyyy-MM-dd (matches the storage key)
   type: WorkoutType
   mode: 'live' | 'manual'      // live = today w/ timer; manual = past-day entry
-  startedAt: number | null     // epoch ms for live sessions; null for manual
-  customExercises: Exercise[]  // ad-hoc exercises added this session
+  startedAt: number | null     // epoch ms; null = not known
+  finishedAt: number | null    // set for a saved workout, or a live one that was never finished
+  exercises: Exercise[]        // the lifts on screen, in order
   log: LiveLog
-  note?: string                // workout-level note
-  notes?: Record<string, string>  // per-exercise notes, keyed by exerciseId
-  activeId: string | null      // currently expanded exercise
-  editingId: string | null     // id of an existing Session being edited, if any
+  note: string                 // workout-level note
+  notes: Record<string, string>  // per-exercise notes, keyed by exerciseId
+  editingId: string | null     // id of the saved Session being edited, if any
   updatedAt: number
 }
+
+// What storage may hold: older versions left out some fields, and kept only the
+// lifts added on top of the day's plan.
+export type StoredDraft =
+  & Partial<WorkoutDraft>
+  & Pick<WorkoutDraft, 'date' | 'type' | 'mode' | 'log' | 'updatedAt'>
+  & { customExercises?: Exercise[] }

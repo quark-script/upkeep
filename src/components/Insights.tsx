@@ -7,15 +7,13 @@ import { lastDays, parseKey } from '../lib/date'
 import { useLogDate } from '../lib/dateContext'
 import { KEYS, readJSON } from '../lib/storage'
 import { dayMacros, targets, isMigratedDay } from '../lib/nutrition'
-import { bestE1RM, latestBodyWeightKg, logUnit, setVolume } from '../lib/stats'
-import type { Session, MeasurementEntry, ExerciseLog, Macros, MuscleGroup } from '../lib/types'
+import {
+  bestE1RM, exerciseName, finished, formatScore, latestBodyWeightKg, logUnit, prEvents, setVolume,
+} from '../lib/stats'
+import type { Session, MeasurementEntry, Macros, MuscleGroup } from '../lib/types'
 import { Card, SectionLabel, Pill, Divider } from './ui'
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
-
-function exName(log: ExerciseLog): string {
-  return log.name ?? exerciseById(log.exerciseId)?.name ?? log.exerciseId
-}
 
 function Spark({ data, color = '#B0413E' }: { data: number[]; color?: string }) {
   if (data.length < 2) return <div className="h-[34px]" />
@@ -185,41 +183,20 @@ function topE1RM(s: Session, exId: string, bw: number): number | null {
   return ex ? bestE1RM(ex, bw) : null
 }
 
-interface PREvent { date: string; name: string; value: number }
-
-function prTimeline(sessions: Session[], bw: number): PREvent[] {
-  const finished = sessions.filter(s => s.finishedAt).sort((a, b) => a.startedAt - b.startedAt)
-  const best: Record<string, number> = {}
-  const events: PREvent[] = []
-  for (const s of finished) {
-    for (const ex of s.exercises) {
-      const v = bestE1RM(ex, bw)
-      if (v == null) continue
-      const prev = best[ex.exerciseId]
-      if (prev == null) { best[ex.exerciseId] = v; continue }   // first time isn't a PR
-      if (v > prev + 0.5) {
-        best[ex.exerciseId] = v
-        events.push({ date: s.date, name: exName(ex), value: v })
-      }
-    }
-  }
-  return events.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8)
-}
-
 export function StrengthSection({ sessions }: { sessions: Session[] }) {
-  const finished = sessions.filter(s => s.finishedAt).sort((a, b) => a.startedAt - b.startedAt)
+  const done = finished(sessions)
   const bw = latestBodyWeightKg()
 
   const lifts = [...COMPOUND_IDS]
     .map(id => {
-      const series = finished
+      const series = done
         .map(s => topE1RM(s, id, bw))
         .filter((v): v is number => v != null)
       return { id, name: exerciseById(id)?.name ?? id, series }
     })
     .filter(l => l.series.length > 0)
 
-  const prs = prTimeline(sessions, bw)
+  const prs = prEvents(sessions).slice(-8).reverse()
 
   if (lifts.length === 0 && prs.length === 0) return null
 
@@ -256,20 +233,20 @@ export function StrengthSection({ sessions }: { sessions: Session[] }) {
           <SectionLabel right={`${prs.length} RECENT`}>PR timeline</SectionLabel>
           <Card noPad>
             {prs.map((pr, i) => (
-              <div key={`${pr.date}-${pr.name}-${i}`}>
+              <div key={i}>
                 {i > 0 && <Divider />}
                 <div className="flex items-center gap-3 px-4 py-3">
                   <div className="w-7 h-7 rounded-card bg-[var(--color-accent-soft)] flex items-center justify-center shrink-0">
                     <Trophy size={13} strokeWidth={1.7} className="text-accent" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-sans text-[13px] text-text font-medium truncate">{pr.name}</p>
+                    <p className="font-sans text-[13px] text-text font-medium truncate">{exerciseName(pr.log)}</p>
                     <p className="font-mono text-[11px] text-text-dim tracking-[0.03em] mt-0.5">
-                      {format(parseKey(pr.date), 'EEE d MMM')}
+                      {format(parseKey(pr.session.date), 'EEE d MMM')}
                     </p>
                   </div>
                   <span className="font-mono text-[15px] text-accent font-semibold tracking-[-0.02em] shrink-0">
-                    {Math.round(pr.value)} <span className="text-text-dim font-normal text-[11px]">kg</span>
+                    {formatScore(pr.value, logUnit(pr.log))}
                   </span>
                 </div>
               </div>

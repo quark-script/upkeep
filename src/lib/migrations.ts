@@ -7,7 +7,7 @@ import {
 } from './nutrition'
 import { KEYS, PREFIX, DAY_PREFIXES } from './storage'
 import type {
-  Session, Exercise, WorkoutType, WorkoutDraft,
+  Session, Exercise, WorkoutType, LiveLog,
   Food, FoodEntry, MealSlot, ProteinItem,
 } from './types'
 
@@ -215,7 +215,8 @@ export function migrateOrphanExercises(): void {
   for (const k of Object.keys(localStorage)) {
     if (!k.startsWith(`${PREFIX}workout-draft:`)) continue
     try {
-      const draft = JSON.parse(localStorage.getItem(k)!) as WorkoutDraft
+      const draft = JSON.parse(localStorage.getItem(k)!) as
+        { log: LiveLog; customExercises?: Exercise[]; activeId?: string | null }
       let touched = false
       draft.customExercises = (draft.customExercises ?? []).map(ex => {
         const next = idFor.get(normaliseName(ex.name))

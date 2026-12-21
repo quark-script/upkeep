@@ -4,16 +4,19 @@ import { Moon, AlertTriangle, ArrowRight, Dumbbell, History as HistoryIcon, Sett
 import { format, startOfWeek, eachDayOfInterval, endOfWeek, isAfter, isBefore } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
-import { dateKey, lastDays, parseKey } from '../lib/date'
+import { dateKey, dayBefore, parseKey } from '../lib/date'
+import { doneSets, unfinishedDraft } from '../lib/draft'
 import { useClock, useLogDate } from '../lib/dateContext'
-import { SPLIT, DAY_LABELS, COMPOUND_IDS } from '../lib/data'
+import { SPLIT, DAY_MUSCLES, COMPOUND_IDS } from '../lib/data'
 import { planFor } from '../lib/library'
 import { targets } from '../lib/nutrition'
-import { calcStreak, TRAINING_DAYS_PER_WEEK } from '../lib/schedule'
-import { sessionVolume } from '../lib/stats'
+import { calcStreak, dayTypeFor, TRAINING_DAYS_PER_WEEK } from '../lib/schedule'
+import { finished, sessionMinutes, sessionVolume } from '../lib/stats'
+import { startWorkout } from '../lib/workout'
 import { sleepDurationH } from '../lib/sleep'
+import { count } from '../lib/text'
 import { useToast } from '../lib/toast'
-import type { Session, MeasurementEntry, SleepEntry, WorkoutType, WorkoutDraft, Profile, FoodEntry } from '../lib/types'
+import type { Session, MeasurementEntry, SleepEntry, WorkoutType, DayType, StoredDraft, Profile, FoodEntry } from '../lib/types'
 import { Card, Pill, Stat, SectionLabel, Divider, EmptyState } from '../components/ui'
 import { Sheet } from '../components/Sheet'
 import { InstallPrompt } from '../components/InstallPrompt'
@@ -27,6 +30,11 @@ function greeting() {
   if (h < 17) return 'Good afternoon'
   return 'Good evening'
 }
+
+const volume = (s: Session) => `${Math.round(sessionVolume(s)).toLocaleString()} kg`
+
+const heroSecondary =
+  'px-[18px] py-3.5 bg-transparent text-text-dim font-sans text-[12px] font-medium uppercase tracking-[0.04em] border-none cursor-pointer'
 
 function fmtSleepTime(h: number): string {
   const hh = Math.floor(h) % 24
@@ -68,18 +76,25 @@ export default function Today() {
   const [showChange, setShowChange] = useState(false)
   const [, setDailySection] = useLocalStorage<string>(KEYS.DAILY_SECTION, 'food')
   const hello = useClock(greeting)
-  const { today: todayStr } = useLogDate()
+  const { today: todayStr, setActiveDate } = useLogDate()
   const today = parseKey(todayStr)
 
-  const [draft]         = useLocalStorage<WorkoutDraft | null>(KEYS.workoutDraft(todayStr), null)
+  const [draft]         = useLocalStorage<StoredDraft | null>(KEYS.workoutDraft(todayStr), null)
 
   const [foodToday]     = useLocalStorage<FoodEntry[]>(KEYS.foodDay(todayStr), [])
-  const [sleepLast]     = useLocalStorage<SleepEntry>(KEYS.sleepDay(lastDays(todayStr, 2)[1]), {})
-  const [dayOverride, setDayOverride] = useLocalStorage<WorkoutType | 'REST' | null>(KEYS.dayOverride(todayStr), null)
+  const [sleepLast]     = useLocalStorage<SleepEntry>(KEYS.sleepDay(dayBefore(todayStr)), {})
+  const [dayOverride, setDayOverride] = useLocalStorage<DayType | null>(KEYS.dayOverride(todayStr), null)
+  const planned = dayOverride ?? SPLIT[today.getDay()]
 
-  const dayType      = dayOverride ?? SPLIT[today.getDay()]
-  const isRest       = dayType === 'REST'
-  const workoutType  = isRest ? null : (dayType as WorkoutType)
+  // The day's workout: one under way, one already done, or the plan.
+  const allDone   = finished(sessions)
+  const underway  = draft && !draft.editingId ? draft : null
+  const done      = allDone.filter(s => s.date === todayStr).at(-1)
+  const dayType   = underway?.type ?? done?.type ?? planned
+  const unfinished = unfinishedDraft(todayStr)
+
+  const openWorkout = (date: string) => { setActiveDate(date); navigate('/workout') }
+  const start = (type: WorkoutType) => { if (startWorkout(todayStr, type, sessions)) openWorkout(todayStr) }
 
   const latestMeasure = [...measurements].sort((a, b) => b.date.localeCompare(a.date))[0]
   const bodyWeight    = latestMeasure?.weight
@@ -100,26 +115,19 @@ export default function Today() {
   )
   const macroTargets = targets()
 
-  const stall = workoutType ? stalledCompound(sessions, workoutType) : null
+  const stall = !done && dayType !== 'REST' ? stalledCompound(sessions, dayType) : null
 
-  const recentSessions = [...sessions]
-    .filter(s => s.finishedAt)
-    .sort((a, b) => b.startedAt - a.startedAt)
-    .slice(0, 4)
+  const recentSessions = allDone.slice(-4).reverse()
 
   const dotStates = weekDays.map(day => {
     const d   = day.getDay()
     const str = dateKey(day)
     const isToday = str === todayStr
-    const isPast  = str < todayStr
-    const done    = sessions.some(s => s.date === str && s.finishedAt)
-    return {
-      label:  ['S','M','T','W','T','F','S'][d],
-      isRest: SPLIT[d] === 'REST',
-      isToday,
-      done,
-      missed: isPast && SPLIT[d] !== 'REST' && !done,
-    }
+    const isRest = dayTypeFor(str) === 'REST'
+    const done   = allDone.some(s => s.date === str)
+    // Days from before the first workout weren't missed.
+    const missed = !done && !isRest && str < todayStr && str > (allDone[0]?.date ?? todayStr)
+    return { label: ['S','M','T','W','T','F','S'][d], isRest, isToday, done, missed }
   })
 
   // A restore reloads the app; surface the result once we're back on Today.
@@ -173,32 +181,54 @@ export default function Today() {
           <div className="min-w-0">
             <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.14em]">Today's session</p>
             <h2 className="font-serif text-[38px] leading-[40px] text-text font-medium tracking-[-0.06em] mt-1.5 capitalize">
-              {isRest ? 'Rest day.' : `${dayType?.toLowerCase()} day.`}
+              {dayType === 'REST' ? 'Rest day.' : `${dayType.toLowerCase()} day.`}
             </h2>
             <p className="font-sans text-[13px] text-text-dim mt-1.5">
-              {isRest ? 'Walk, hydrate, recover.' : workoutType ? DAY_LABELS[workoutType] : ''}
+              {underway ? `Under way · ${count(doneSets(underway), 'set')} logged`
+                : done ? ['Done', sessionMinutes(done) && `${sessionMinutes(done)} min`, volume(done)].filter(Boolean).join(' · ')
+                : dayType === 'REST' ? 'Walk, hydrate, recover.'
+                : `${DAY_MUSCLES[dayType]} · ${count(planFor(dayType).length, 'lift')}`}
             </p>
           </div>
           {streak > 0 && <Pill color="accent" className="shrink-0 mt-1">{streak}d streak</Pill>}
         </div>
         <Divider />
         <div className="flex">
-          {!isRest && (
+          {underway || (dayType !== 'REST' && !done) ? (
             <button
-              onClick={() => navigate('/workout', draft ? undefined : { state: { start: true } })}
+              onClick={() => (underway ? openWorkout(todayStr) : start(dayType as WorkoutType))}
               className="flex-1 py-3.5 px-4 bg-accent text-accent-text font-sans text-[13px] font-semibold uppercase tracking-[0.06em] flex items-center justify-center gap-2 border-none cursor-pointer"
             >
-              {draft ? 'Resume workout' : 'Start workout'} <ArrowRight size={14} strokeWidth={2} />
+              {underway ? 'Resume workout' : 'Start workout'} <ArrowRight size={14} strokeWidth={2} />
+            </button>
+          ) : done && (
+            <button onClick={() => openWorkout(todayStr)} className={`flex-1 ${heroSecondary}`}>
+              View workout
             </button>
           )}
-          <button
-            onClick={() => setShowChange(true)}
-            className={`${isRest ? 'flex-1' : ''} px-[18px] py-3.5 bg-transparent text-text-dim font-sans text-[12px] font-medium uppercase tracking-[0.04em] border-none border-l border-[var(--color-divider)] cursor-pointer`}
-          >
-            Change
-          </button>
+          {!underway && !done && (
+            <button onClick={() => setShowChange(true)} className={`${dayType === 'REST' ? 'flex-1' : ''} ${heroSecondary}`}>
+              Change
+            </button>
+          )}
         </div>
       </Card>
+
+      {/* ── A workout from an earlier day that was never finished ── */}
+      {unfinished && (
+        <Card className="flex gap-3 items-center" onClick={() => openWorkout(unfinished.date)}>
+          <Dumbbell size={16} strokeWidth={1.6} className="text-warn shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="font-sans text-[13px] text-text font-semibold">
+              Unfinished workout · {format(parseKey(unfinished.date), 'EEE d MMM')}
+            </p>
+            <p className="font-sans text-[12px] text-text-dim mt-0.5 leading-[17px]">
+              {count(doneSets(unfinished), 'set')} logged but not saved. Open it to save or discard.
+            </p>
+          </div>
+          <ChevronRight size={14} strokeWidth={1.6} className="text-text-faint shrink-0" />
+        </Card>
+      )}
 
       {/* ── Stall alert ── */}
       {stall && (
@@ -259,12 +289,13 @@ export default function Today() {
         </Card>
       </div>
 
-      {/* ── Meds & skincare due today, and last night's sleep ── */}
+      {/* ── Meds & skincare due today ── */}
       <RoutineSummary date={todayStr} />
-      {/* ── Sleep last night ── */}
+
+      {/* ── Last night's sleep ── */}
       <Card
         className="flex items-center gap-3.5"
-        onClick={() => { setDailySection('sleep'); navigate('/daily') }}
+        onClick={() => { setActiveDate(dayBefore(todayStr)); setDailySection('sleep'); navigate('/daily') }}
       >
         <div className="w-10 h-10 rounded-card bg-panel-inset border border-[var(--color-panel-border)] flex items-center justify-center shrink-0">
           <Moon size={18} strokeWidth={1.6} className="text-text-dim" />
@@ -294,9 +325,8 @@ export default function Today() {
         <ChevronRight size={14} strokeWidth={1.6} className="text-text-faint shrink-0" />
       </Card>
 
-
       {/* ── Recent sessions ── */}
-      {sessions.filter(s => s.finishedAt).length === 0 ? (
+      {recentSessions.length === 0 ? (
         <Card>
           <EmptyState
             icon={Dumbbell}
@@ -304,13 +334,12 @@ export default function Today() {
             sub="Complete your first workout and it'll appear here."
           />
         </Card>
-      ) : recentSessions.length > 0 && (
+      ) : (
         <div>
           <SectionLabel>Recent</SectionLabel>
           <Card noPad>
             {recentSessions.map((s, i) => {
-              const vol = sessionVolume(s)
-              const dur = s.finishedAt ? Math.round((s.finishedAt - s.startedAt) / 60000) : null
+              const dur = sessionMinutes(s)
               return (
                 <div
                   key={s.id}
@@ -325,7 +354,7 @@ export default function Today() {
                       <span className="text-text-dim font-normal">· {format(parseKey(s.date), 'EEE d MMM')}</span>
                     </p>
                     <p className="font-mono text-[11px] text-text-dim mt-0.5 tracking-[0.03em]">
-                      {Math.round(vol).toLocaleString()} KG VOL{dur ? ` · ${dur} MIN` : ''}
+                      {volume(s).toUpperCase()} VOL{dur ? ` · ${dur} MIN` : ''}
                     </p>
                   </div>
                 </div>
@@ -353,7 +382,7 @@ export default function Today() {
                 onClick={() => { setDayOverride(type); setShowChange(false) }}
                 className={`w-full px-4 py-3 rounded-card text-left font-sans text-[14px] font-medium border cursor-pointer transition-colors ${dayType === type ? 'bg-[var(--color-accent-soft)] border-accent text-accent' : 'bg-panel-inset border-[var(--color-panel-border)] text-text'}`}
               >
-                {type === 'REST' ? 'Rest day' : `${type} · ${type === 'PUSH' ? 'Chest · Shoulders · Triceps' : type === 'PULL' ? 'Back · Biceps · Traps' : 'Quads · Hamstrings · Calves'}`}
+                {type === 'REST' ? 'Rest day' : `${type} · ${DAY_MUSCLES[type]}`}
               </button>
             ))}
             {dayOverride && (

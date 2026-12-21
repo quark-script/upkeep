@@ -5,7 +5,7 @@ import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS, readJSON } from '../lib/storage'
 import { sleepDurationH } from '../lib/sleep'
 import { useLogDate } from '../lib/dateContext'
-import { lastDays, parseKey } from '../lib/date'
+import { dayBefore, lastDays, parseKey } from '../lib/date'
 import type { SleepEntry } from '../lib/types'
 import { Card, PageTitle, Divider } from '../components/ui'
 import { DateStrip } from '../components/DateStrip'
@@ -69,7 +69,7 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
   const { today } = useLogDate()
   const [sleep, setSleep] = useLocalStorage<SleepEntry>(KEYS.sleepDay(date), {})
   // The night before the one being edited, where a morning wake-up belongs.
-  const prevKey = lastDays(date, 2)[1]
+  const prevKey = dayBefore(date)
   const [prevSleep, setPrevSleep] = useLocalStorage<SleepEntry>(KEYS.sleepDay(prevKey), {})
 
   // Week chart always reflects the real trailing 7 days.

@@ -15,6 +15,10 @@ export function parseKey(k: string): Date {
   return parseISO(k)
 }
 
+export function dayBefore(key: string): string {
+  return dateKey(subDays(parseKey(key), 1))
+}
+
 // The `n` calendar days up to `today`, newest first.
 export function lastDays(today: string, n: number): string[] {
   const end = parseKey(today)
