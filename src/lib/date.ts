@@ -15,11 +15,8 @@ export function parseKey(k: string): Date {
   return parseISO(k)
 }
 
-// The last 7 calendar days, newest (today) first.
-export function last7Days(): { key: string; date: Date }[] {
-  const today = new Date()
-  return Array.from({ length: 7 }, (_, i) => {
-    const date = subDays(today, i)
-    return { key: dateKey(date), date }
-  })
+// The `n` calendar days up to `today`, newest first.
+export function lastDays(today: string, n: number): string[] {
+  const end = parseKey(today)
+  return Array.from({ length: n }, (_, i) => dateKey(subDays(end, i)))
 }

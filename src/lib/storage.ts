@@ -45,6 +45,7 @@ export const DAY_PREFIXES = {
   sleep:   `${PREFIX}sleep:`,
   meds:    `${PREFIX}meds-day:`,
   skin:    `${PREFIX}skin-day:`,
+  draft:   `${PREFIX}workout-draft:`,
 } as const
 
 // ─── Device-only keys ────────────────────────────────────────────────────────

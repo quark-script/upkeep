@@ -4,6 +4,7 @@ import { Scale } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { dateKey, parseKey } from '../lib/date'
+import { useLogDate } from '../lib/dateContext'
 import { calcStreak, dayTypeFor, TRAINING_DAYS_PER_WEEK } from '../lib/schedule'
 import type { Session, MeasurementEntry } from '../lib/types'
 import { Card, Stat, SectionLabel, PageTitle, Btn, Pill, Divider, EmptyState } from '../components/ui'
@@ -19,9 +20,7 @@ interface HeatmapCell {
   state: CellState
 }
 
-function buildHeatmap(sessions: Session[]): HeatmapCell[] {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
+function buildHeatmap(sessions: Session[], today: Date): HeatmapCell[] {
   const start = subDays(today, 26 * 7 - 1)
 
   const sessionDates = new Set(sessions.filter(s => s.finishedAt).map(s => s.date))
@@ -290,16 +289,17 @@ const TABS: { key: Tab; label: string }[] = [
 ]
 
 export default function Progress() {
+  const { today: todayStr } = useLogDate()
+  const today = parseKey(todayStr)
   const [sessions]     = useLocalStorage<Session[]>(KEYS.SESSIONS, [])
   const [measurements, setMeasurements] = useLocalStorage<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
   const [showLog, setShowLog] = useState(false)
   const [tab, setTab] = useState<Tab>('training')
 
-  const cells   = useMemo(() => buildHeatmap(sessions), [sessions])
+  const cells   = useMemo(() => buildHeatmap(sessions, parseKey(todayStr)), [sessions, todayStr])
   const hits    = cells.filter(c => c.state === 'hit' || c.state === 'today').length
   const missed  = cells.filter(c => c.state === 'missed').length
 
-  const today   = new Date()
   // startOfWeek handles Sunday correctly; the hand-rolled version resolved to
   // *next* Monday on Sundays and reported zero sessions for the week.
   const weekStart = startOfWeek(today, { weekStartsOn: 1 })
@@ -310,7 +310,7 @@ export default function Progress() {
     return d.getMonth() === today.getMonth() && d.getFullYear() === today.getFullYear() && s.finishedAt
   }).length
 
-  const streak = calcStreak(sessions)
+  const streak = calcStreak(sessions, todayStr)
   const monthTarget = TRAINING_DAYS_PER_WEEK * 4
 
   const sortedMs  = [...measurements].sort((a, b) => a.date.localeCompare(b.date))

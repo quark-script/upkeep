@@ -1,10 +1,11 @@
+import { useState } from 'react'
 import { Moon, Clock, Sunrise } from 'lucide-react'
-import { format, subDays, eachDayOfInterval } from 'date-fns'
+import { format } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS, readJSON } from '../lib/storage'
 import { sleepDurationH } from '../lib/sleep'
 import { useLogDate } from '../lib/dateContext'
-import { parseKey, dateKey } from '../lib/date'
+import { lastDays, parseKey } from '../lib/date'
 import type { SleepEntry } from '../lib/types'
 import { Card, PageTitle, Divider } from '../components/ui'
 import { DateStrip } from '../components/DateStrip'
@@ -65,19 +66,16 @@ const SLEEP_STAGES: { k: SleepStage; label: string }[] = [
 const QUALITY_LABELS = ['Wrecked', 'Rough', 'OK', 'Good', 'Fully rested']
 
 function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean; label: string }) {
+  const { today } = useLogDate()
   const [sleep, setSleep] = useLocalStorage<SleepEntry>(KEYS.sleepDay(date), {})
   // The night before the one being edited, where a morning wake-up belongs.
-  const prevKey = dateKey(subDays(parseKey(date), 1))
+  const prevKey = lastDays(date, 2)[1]
   const [prevSleep, setPrevSleep] = useLocalStorage<SleepEntry>(KEYS.sleepDay(prevKey), {})
 
   // Week chart always reflects the real trailing 7 days.
-  const today = new Date()
-  const last7 = eachDayOfInterval({ start: subDays(today, 6), end: today })
-
-  const weekData = last7.map(day => {
-    const isTdy = format(day, 'yyyy-MM-dd') === format(today, 'yyyy-MM-dd')
-    const entry = readJSON<SleepEntry>(KEYS.sleepDay(dateKey(day)), {})
-    return { day, label: format(day, 'EEE').slice(0, 2), isToday: isTdy, ...entry, dur: sleepDurationH(entry) }
+  const weekData = lastDays(today, 7).reverse().map(key => {
+    const entry = readJSON<SleepEntry>(KEYS.sleepDay(key), {})
+    return { label: format(parseKey(key), 'EEE').slice(0, 2), isToday: key === today, ...entry, dur: sleepDurationH(entry) }
   })
 
   const complete = weekData.filter(d => d.bed != null && d.awake != null)
@@ -112,7 +110,7 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
   // Only when viewing today: the button stamps the current clock time, which is
   // meaningless against some past night and would store a negative duration.
   const needsPrevWake = isToday && prevSleep.bed != null && prevSleep.awake == null
-  const morningLabel = format(subDays(parseKey(date), 0), 'EEE d MMM')
+  const nightLabel = format(parseKey(date), 'EEE d MMM')
 
   return (
     <Card noPad>
@@ -291,7 +289,7 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
           )}
         </div>
         <p className="font-sans text-[11px] text-text-faint leading-[15px] mb-3">
-          Night of {morningLabel}. "Awake" is the next morning.
+          Night of {nightLabel}. "Awake" is the next morning.
           {thisDuration != null && (
             <span className="text-text-dim"> · <span className="font-mono">{thisDuration.toFixed(1)}h</span> in bed</span>
           )}
@@ -390,8 +388,10 @@ const SECTIONS: { key: Section; label: string }[] = [
 
 export default function Daily() {
   const { activeDate, isToday } = useLogDate()
-  // Remembered across visits so you land where you last worked.
-  const [section, setSection] = useLocalStorage<Section>(KEYS.DAILY_SECTION, 'food')
+  // Remembered across visits so you land where you last worked. Held here as
+  // well, so the tabs still switch when storage is full.
+  const [lastSection, setLastSection] = useLocalStorage<Section>(KEYS.DAILY_SECTION, 'food')
+  const [section, setSection] = useState(lastSection)
   const date = parseKey(activeDate)
   const label = isToday ? 'Today' : format(date, 'EEE · MMM d')
 
@@ -404,7 +404,7 @@ export default function Daily() {
         {SECTIONS.map(s => (
           <button
             key={s.key}
-            onClick={() => setSection(s.key)}
+            onClick={() => { setSection(s.key); setLastSection(s.key) }}
             className={[
               'py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.06em] cursor-pointer transition-colors',
               s.key === section

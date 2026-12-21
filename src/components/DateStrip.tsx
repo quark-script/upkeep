@@ -1,22 +1,23 @@
 import { format } from 'date-fns'
 import { useLogDate } from '../lib/dateContext'
-import { last7Days } from '../lib/date'
+import { lastDays, parseKey } from '../lib/date'
 
 // Horizontal strip of the last 7 days (Today on the left → 6 days ago).
 // Selecting a day scopes the logging screen to that date.
 export function DateStrip() {
-  const { activeDate, setActiveDate } = useLogDate()
-  const days = last7Days()
+  const { today, activeDate, setActiveDate } = useLogDate()
 
   return (
     <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5 scrollbar-none">
-      {days.map(({ key, date }, i) => {
+      {lastDays(today, 7).map((key, i) => {
         const active = key === activeDate
+        const date = parseKey(key)
         const top = i === 0 ? 'Today' : i === 1 ? 'Yest' : format(date, 'EEE')
         return (
           <button
             key={key}
             onClick={() => setActiveDate(key)}
+            aria-pressed={active}
             className={[
               'shrink-0 flex flex-col items-center justify-center min-w-[52px] px-3 py-2 rounded-card border transition-colors cursor-pointer',
               active

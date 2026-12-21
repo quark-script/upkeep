@@ -1,9 +1,10 @@
 import { useMemo } from 'react'
-import { format, startOfWeek, subDays } from 'date-fns'
+import { format, startOfWeek } from 'date-fns'
 import { Trophy, Activity } from 'lucide-react'
 import { COMPOUND_IDS, MUSCLE_LABELS } from '../lib/data'
 import { exerciseById, resolveLibrary } from '../lib/library'
-import { dateKey, parseKey } from '../lib/date'
+import { lastDays, parseKey } from '../lib/date'
+import { useLogDate } from '../lib/dateContext'
 import { KEYS, readJSON } from '../lib/storage'
 import { dayMacros, targets, isMigratedDay } from '../lib/nutrition'
 import { bestE1RM, latestBodyWeightKg, logUnit, setVolume } from '../lib/stats'
@@ -304,8 +305,9 @@ const BALANCE_WEEKS = 4
 // Where the work actually went over the last few weeks. Catches the classic
 // drift: chest and arms every session, legs and core quietly skipped.
 export function MuscleBalance({ sessions }: { sessions: Session[] }) {
+  const { today } = useLogDate()
   const bw = latestBodyWeightKg()
-  const start = startOfWeek(new Date(), { weekStartsOn: 1 })
+  const start = startOfWeek(parseKey(today), { weekStartsOn: 1 })
   start.setDate(start.getDate() - 7 * (BALANCE_WEEKS - 1))
 
   const byId = groupsById()
@@ -460,11 +462,8 @@ function CalorieChart({ days, kcal, partial, target, weights }: {
 }
 
 export function NutritionSection() {
-  const days = useMemo(() => {
-    const out: string[] = []
-    for (let i = NUTRITION_DAYS - 1; i >= 0; i--) out.push(dateKey(subDays(new Date(), i)))
-    return out
-  }, [])
+  const { today } = useLogDate()
+  const days = useMemo(() => lastDays(today, NUTRITION_DAYS).reverse(), [today])
 
   const series = useMemo(() => macroSeries(days), [days])
   const t = useMemo(() => targets(), [])

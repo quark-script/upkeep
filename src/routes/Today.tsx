@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Moon, AlertTriangle, ArrowRight, Dumbbell, History as HistoryIcon, Settings, ChevronRight } from 'lucide-react'
-import {
-  format, startOfWeek, eachDayOfInterval, endOfWeek,
-  isSameDay, isAfter, isBefore, subDays,
-} from 'date-fns'
+import { format, startOfWeek, eachDayOfInterval, endOfWeek, isAfter, isBefore } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
-import { todayKey, dateKey, parseKey } from '../lib/date'
+import { dateKey, lastDays, parseKey } from '../lib/date'
+import { useClock, useLogDate } from '../lib/dateContext'
 import { SPLIT, DAY_LABELS, COMPOUND_IDS } from '../lib/data'
 import { planFor } from '../lib/library'
 import { targets } from '../lib/nutrition'
@@ -15,7 +13,7 @@ import { calcStreak, TRAINING_DAYS_PER_WEEK } from '../lib/schedule'
 import { sessionVolume } from '../lib/stats'
 import { sleepDurationH } from '../lib/sleep'
 import { useToast } from '../lib/toast'
-import type { Session, MeasurementEntry, SleepEntry, WorkoutType, Profile, FoodEntry } from '../lib/types'
+import type { Session, MeasurementEntry, SleepEntry, WorkoutType, WorkoutDraft, Profile, FoodEntry } from '../lib/types'
 import { Card, Pill, Stat, SectionLabel, Divider, EmptyState } from '../components/ui'
 import { Sheet } from '../components/Sheet'
 import { InstallPrompt } from '../components/InstallPrompt'
@@ -69,16 +67,14 @@ export default function Today() {
   const [profile]      = useLocalStorage<Profile | null>(KEYS.PROFILE, null)
   const [showChange, setShowChange] = useState(false)
   const [, setDailySection] = useLocalStorage<string>(KEYS.DAILY_SECTION, 'food')
-  const [hasTodayDraft] = useState(() => {
-    try { return !!localStorage.getItem(KEYS.workoutDraft(todayKey())) } catch { return false }
-  })
+  const hello = useClock(greeting)
+  const { today: todayStr } = useLogDate()
+  const today = parseKey(todayStr)
 
-  const today      = new Date()
-  const todayStr   = dateKey(today)
-  const ystdayStr  = dateKey(subDays(today, 1))
+  const [draft]         = useLocalStorage<WorkoutDraft | null>(KEYS.workoutDraft(todayStr), null)
 
   const [foodToday]     = useLocalStorage<FoodEntry[]>(KEYS.foodDay(todayStr), [])
-  const [sleepLast]     = useLocalStorage<SleepEntry>(KEYS.sleepDay(ystdayStr), {})
+  const [sleepLast]     = useLocalStorage<SleepEntry>(KEYS.sleepDay(lastDays(todayStr, 2)[1]), {})
   const [dayOverride, setDayOverride] = useLocalStorage<WorkoutType | 'REST' | null>(KEYS.dayOverride(todayStr), null)
 
   const dayType      = dayOverride ?? SPLIT[today.getDay()]
@@ -88,7 +84,7 @@ export default function Today() {
   const latestMeasure = [...measurements].sort((a, b) => b.date.localeCompare(a.date))[0]
   const bodyWeight    = latestMeasure?.weight
 
-  const streak = calcStreak(sessions)
+  const streak = calcStreak(sessions, todayStr)
 
   const weekStart       = startOfWeek(today, { weekStartsOn: 1 })
   const weekDays        = eachDayOfInterval({ start: weekStart, end: endOfWeek(today, { weekStartsOn: 1 }) })
@@ -113,9 +109,9 @@ export default function Today() {
 
   const dotStates = weekDays.map(day => {
     const d   = day.getDay()
-    const str = format(day, 'yyyy-MM-dd')
-    const isToday = isSameDay(day, today)
-    const isPast  = isBefore(day, today) && !isToday
+    const str = dateKey(day)
+    const isToday = str === todayStr
+    const isPast  = str < todayStr
     const done    = sessions.some(s => s.date === str && s.finishedAt)
     return {
       label:  ['S','M','T','W','T','F','S'][d],
@@ -156,7 +152,7 @@ export default function Today() {
             {format(today, "EEE · MMM d · 'Week' w")}
           </p>
           <h1 className="font-serif text-[30px] leading-[34px] text-text font-medium tracking-[-0.04em] mt-1">
-            {greeting()},<br />{profile?.name ?? 'there'}.
+            {hello},<br />{profile?.name ?? 'there'}.
           </h1>
         </div>
         <button
@@ -189,10 +185,10 @@ export default function Today() {
         <div className="flex">
           {!isRest && (
             <button
-              onClick={() => navigate('/workout', hasTodayDraft ? undefined : { state: { start: true } })}
+              onClick={() => navigate('/workout', draft ? undefined : { state: { start: true } })}
               className="flex-1 py-3.5 px-4 bg-accent text-accent-text font-sans text-[13px] font-semibold uppercase tracking-[0.06em] flex items-center justify-center gap-2 border-none cursor-pointer"
             >
-              {hasTodayDraft ? 'Resume workout' : 'Start workout'} <ArrowRight size={14} strokeWidth={2} />
+              {draft ? 'Resume workout' : 'Start workout'} <ArrowRight size={14} strokeWidth={2} />
             </button>
           )}
           <button

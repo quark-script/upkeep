@@ -6,7 +6,7 @@ import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { DAY_LABELS } from '../lib/data'
 import { useLogDate } from '../lib/dateContext'
-import { todayKey, parseKey } from '../lib/date'
+import { parseKey } from '../lib/date'
 import { workoutTypeFor } from '../lib/schedule'
 import { setVolume, latestBodyWeightKg, formatSet } from '../lib/stats'
 import {
@@ -574,11 +574,10 @@ function loadInitial(date: string, isToday: boolean, sessions: Session[]): InitS
 
 // ─── Screen (per active date) ────────────────────────────────────────────────────
 
-function WorkoutForDate({ date }: { date: string }) {
+function WorkoutForDate({ date, isToday }: { date: string; isToday: boolean }) {
   const navigate = useNavigate()
   const location = useLocation()
   const [sessions, setSessions] = useLocalStorage<Session[]>(KEYS.SESSIONS, [])
-  const isToday = date === todayKey()
   const mode: 'live' | 'manual' = isToday ? 'live' : 'manual'
 
   // Lazy initialiser, not useRef(loadInitial(...)): that form re-runs the whole
@@ -1086,7 +1085,7 @@ function WorkoutForDate({ date }: { date: string }) {
 }
 
 export default function Workout() {
-  const { activeDate } = useLogDate()
+  const { activeDate, isToday } = useLogDate()
   // Remount on date change so all per-day state re-initialises from its draft/session.
-  return <WorkoutForDate key={activeDate} date={activeDate} />
+  return <WorkoutForDate key={activeDate} date={activeDate} isToday={isToday} />
 }

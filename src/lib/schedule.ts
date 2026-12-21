@@ -1,7 +1,7 @@
 import { subDays } from 'date-fns'
 import { SPLIT } from './data'
 import { KEYS, readJSON } from './storage'
-import { dateKey, todayKey, parseKey } from './date'
+import { dateKey, parseKey } from './date'
 import type { DayType, WorkoutType, Session } from './types'
 
 // The planned day type for a date, honouring a manual override if one exists.
@@ -17,17 +17,15 @@ export function workoutTypeFor(key: string): WorkoutType {
   return t === 'REST' ? 'PUSH' : t
 }
 
-// Consecutive training days hit, walking backwards from today.
+// Consecutive training days hit, walking backwards from `today`.
 //
 // Today counts the moment it's logged, and an unlogged today does NOT break the
 // streak: the day isn't over yet. Rest days are skipped, not counted.
-export function calcStreak(sessions: Session[]): number {
+export function calcStreak(sessions: Session[], today: string): number {
   const done = new Set(sessions.filter(s => s.finishedAt).map(s => s.date))
   if (done.size === 0) return 0
 
-  const today = todayKey()
-  let cur = new Date()
-  cur.setHours(0, 0, 0, 0)
+  let cur = parseKey(today)
   let streak = 0
 
   for (let i = 0; i < 365; i++) {

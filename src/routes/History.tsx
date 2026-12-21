@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { format, subDays } from 'date-fns'
+import { format } from 'date-fns'
 import { Dumbbell, Moon, CheckSquare, ChevronRight, ArrowRight, StickyNote, Pill, Sparkles } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS, readJSON, writeJSON } from '../lib/storage'
 import { useLogDate } from '../lib/dateContext'
-import { dateKey, todayKey, parseKey } from '../lib/date'
+import { lastDays, parseKey } from '../lib/date'
 import { sessionVolume, logUnit, formatSet, topSet } from '../lib/stats'
 import { dayMacros, targets } from '../lib/nutrition'
 import { sleepDurationH } from '../lib/sleep'
@@ -52,19 +52,19 @@ const ENTITIES = [
 
 export default function History() {
   const navigate = useNavigate()
-  const { setActiveDate } = useLogDate()
+  const { today, setActiveDate } = useLogDate()
   const [sessions] = useLocalStorage<Session[]>(KEYS.SESSIONS, [])
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [windowDays, setWindowDays] = useState(WINDOW_STEP)
 
   const proteinTarget = targets()?.protein ?? 0
-  const today = new Date()
+  const keys = lastDays(today, windowDays)
 
   // Is there anything older than the current window still worth loading?
   const oldestSession = sessions.reduce<string | null>(
     (min, s) => (min == null || s.date < min ? s.date : min), null,
   )
-  const hasOlder = oldestSession != null && oldestSession < dateKey(subDays(today, windowDays - 1))
+  const hasOlder = oldestSession != null && oldestSession < keys.at(-1)!
 
   // Routine definitions are read once, not per day: they are the denominator
   // for "2 of 3 taken", and re-reading them 30 times would be pure waste.
@@ -72,8 +72,7 @@ export default function History() {
   const skinSteps = readJSON<SkinStep[]>(KEYS.SKINCARE, []).filter(st => st?.active)
 
   const days: DaySummary[] = []
-  for (let i = 0; i < windowDays; i++) {
-    const key = dateKey(subDays(today, i))
+  for (const key of keys) {
     const facts: Fact[] = []
 
     // ── workout ──
@@ -173,7 +172,7 @@ export default function History() {
         <Card noPad>
           {days.map((d, i) => {
             const date = parseKey(d.key)
-            const isToday = d.key === todayKey()
+            const isToday = d.key === today
             const open = openKey === d.key
             return (
               <div key={d.key}>
