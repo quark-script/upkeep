@@ -18,7 +18,8 @@ devices.
   merges into what's there or replaces it, and changes nothing if the result doesn't fit. Exports
   ([`src/lib/export.ts`](../src/lib/export.ts)) are for reading: a JSON report, CSV files and a
   weekly summary in Markdown.
-- The app is a PWA (`vite-plugin-pwa`), so it installs and works offline.
+- The app is a PWA (`vite-plugin-pwa`), so it installs and works offline. Fonts are bundled, so
+  signed out it never contacts another site.
 
 ## Sync
 

@@ -69,3 +69,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privatel
 
 [AGPL-3.0](LICENSE). You can use, change and host Upkeep. If you let others use a changed version
 over a network, share your changes under the same license.
+
+The fonts it comes with, Newsreader, Inter Tight and JetBrains Mono, are under the
+[SIL Open Font License](https://openfontlicense.org).

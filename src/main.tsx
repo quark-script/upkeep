@@ -6,6 +6,9 @@ import ErrorScreen from './components/ErrorScreen'
 import { migrateLegacyKeys, watchOtherTabs } from './lib/storage'
 import { runMigrations } from './lib/migrations'
 import { startSync } from './lib/sync'
+import '@fontsource-variable/newsreader/opsz.css'
+import '@fontsource-variable/inter-tight'
+import '@fontsource-variable/jetbrains-mono'
 import './index.css'
 
 // Both must run before any component reads storage, and in this order:

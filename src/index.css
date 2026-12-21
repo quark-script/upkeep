@@ -24,7 +24,6 @@ body,
 
 body {
   color: #edeae3;
-  font-family: 'Inter Tight', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
 }

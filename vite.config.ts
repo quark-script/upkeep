@@ -33,15 +33,16 @@ export default defineConfig({
             type: 'image/png',
           },
           {
-            src: 'pwa-512x512.png',
+            src: 'pwa-maskable-512x512.png',
             sizes: '512x512',
             type: 'image/png',
-            purpose: 'any maskable',
+            purpose: 'maskable',
           },
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // The fonts for other alphabets are fetched only if they're needed.
+        globPatterns: ['**/*.{js,css,html}', '**/*-latin-{opsz,wght}-*.woff2'],
       },
     }),
   ],

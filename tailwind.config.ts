@@ -19,9 +19,9 @@ const config: Config = {
         danger: '#B0413E',
       },
       fontFamily: {
-        serif: ['Newsreader', 'Georgia', 'serif'],
-        sans: ['"Inter Tight"', 'system-ui', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'monospace'],
+        serif: ['"Newsreader Variable"', 'Georgia', 'serif'],
+        sans: ['"Inter Tight Variable"', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono Variable"', 'monospace'],
       },
       borderRadius: {
         card: '14px',

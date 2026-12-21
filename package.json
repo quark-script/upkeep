@@ -13,6 +13,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/inter-tight": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
     "@supabase/supabase-js": "^2.112.4",
     "date-fns": "^3.6.0",
     "lucide-react": "^0.427.0",

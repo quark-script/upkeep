@@ -35,15 +35,13 @@ function CalorieRing({ value, total, size = 84, stroke = 5 }: {
       />
       <text
         x="50%" y="45%" dominantBaseline="central" textAnchor="middle"
-        fontFamily="JetBrains Mono, monospace" fontSize={size * 0.26}
-        fontWeight="500" className="fill-text"
+        fontSize={size * 0.26} className="font-mono font-medium fill-text"
       >
         {Math.round(value)}
       </text>
       <text
         x="50%" y="67%" dominantBaseline="central" textAnchor="middle"
-        fontFamily="JetBrains Mono, monospace" fontSize={size * 0.13}
-        className="fill-text-dim"
+        fontSize={size * 0.13} className="font-mono fill-text-dim"
       >
         /{total} KCAL
       </text>
