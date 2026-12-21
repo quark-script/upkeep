@@ -30,6 +30,8 @@ and [Supabase](https://supabase.com).
 
 ## Quick start
 
+You need Node 22.12 or newer.
+
 ```bash
 npm install
 npm run dev
@@ -42,7 +44,7 @@ walks through the project and deploying on Vercel.
 ## Tests
 
 ```bash
-npm test         # unit tests (Vitest): sync, merging, migrations, nutrition, onboarding
+npm test         # unit tests (Vitest)
 npm run build    # type-checks, then builds the app into dist/
 ```
 
