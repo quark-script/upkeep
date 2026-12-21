@@ -16,28 +16,26 @@ const USER = { id: 'user-1', email: 'me@example.com' }
 const env = vi.hoisted(() => ({ client: null as unknown }))
 vi.mock('./supabase', () => ({
   get supabase() { return env.client },
+  inPlainWords: (error: { message: string }) => error.message,
 }))
 
-function fakeClient(cloud: FakeCloud, sent: Put[][], onSend: () => void) {
+/** The most rows the server gives at once, whatever is asked for. */
+const MAX_ROWS = 2
+
+function fakeClient(cloud: FakeCloud, sent: Put[][], onSend: () => void, onRead: () => void) {
   const query = () => {
-    let since: string | null = null
-    let keys: string[] | null = null
-    let from = 0
-    let to = Infinity
+    let rows = [...cloud.rows.values()]
     const b = {
       select: () => b,
       eq: () => b,
-      order: () => b,
-      gt: (_c: string, v: string) => { since = v; return b },
-      in: (_c: string, ks: string[]) => { keys = ks; return b },
-      range: (a: number, z: number) => { from = a; to = z; return b },
+      gt: (column: 'updated_at' | 'key', v: string) => { rows = rows.filter(r => r[column] > v); return b },
+      in: (_c: string, keys: string[]) => { rows = rows.filter(r => keys.includes(r.key)); return b },
+      order: (column: 'key') => { rows.sort((x, y) => (x[column] < y[column] ? -1 : 1)); return b },
+      limit: (n: number) => { rows = rows.slice(0, Math.min(n, MAX_ROWS)); return b },
       then: (resolve: (v: { data: CloudRow[]; error: null }) => unknown) => {
-        const rows = [...cloud.rows.values()]
-          .filter(r => since == null || r.updated_at > since)
-          .filter(r => keys == null || keys.includes(r.key))
-          .sort((x, y) => x.updated_at.localeCompare(y.updated_at) || x.key.localeCompare(y.key))
-          .slice(from, to + 1)
-        return Promise.resolve({ data: rows, error: null }).then(resolve)
+        const data = rows.map(r => ({ ...r }))
+        onRead()
+        return Promise.resolve({ data, error: null }).then(resolve)
       },
     }
     return b
@@ -60,6 +58,7 @@ function fakeClient(cloud: FakeCloud, sent: Put[][], onSend: () => void) {
 let cloud: FakeCloud
 let sent: Put[][]
 let onSend: () => void
+let onRead: () => void
 
 const get = (key: string) => {
   const raw = localStorage.getItem(key)
@@ -80,7 +79,8 @@ beforeEach(() => {
   cloud = new FakeCloud()
   sent = []
   onSend = () => {}
-  env.client = fakeClient(cloud, sent, () => onSend())
+  onRead = () => {}
+  env.client = fakeClient(cloud, sent, () => onSend(), () => onRead())
   vi.stubGlobal('localStorage', memoryStorage())
   vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: () => {} })
   vi.stubGlobal('window', { setInterval: () => 0, addEventListener: () => {} })
@@ -98,6 +98,22 @@ describe('sync cycle', () => {
     // Nothing was ever offered to the cloud as an empty list.
     const offered = sent.flat().filter(p => p.key === KEYS.MEDICINES).map(p => p.raw)
     expect(offered).not.toContain('[]')
+  })
+
+  it('pulls every row, even while another device is saving', async () => {
+    const days = ['01', '02', '03', '04', '05'].map(d => KEYS.sleepDay(`2026-12-${d}`))
+    cloud.put(days.map(key => ({ key, raw: '{"bed":23}', deleted: false, base: null })))
+    // Between two pages, a day already read is saved again and becomes the newest.
+    onRead = () => {
+      onRead = () => {}
+      cloud.put([{ key: days[0], raw: '{"bed":22}', deleted: false, base: 1 }])
+    }
+    const app = await boot()
+    expect(days.map(get).slice(1)).toEqual(Array(4).fill({ bed: 23 }))
+
+    // And the day that changed meanwhile comes with the next pull.
+    await app.sync('pull')
+    expect(get(days[0])).toEqual({ bed: 22 })
   })
 
   it("the original device's first run on new code keeps its own meds", async () => {

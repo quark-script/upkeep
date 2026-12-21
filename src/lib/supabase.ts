@@ -31,6 +31,24 @@ export const supabase: SupabaseClient | null = cloudConfigured
     })
   : null
 
+/** What went wrong, where the server's own words wouldn't help. */
+export function inPlainWords({ code, message }: { code?: string; message: string }): string {
+  switch (code) {
+    // An address without an account, as sign-ups are off.
+    case 'otp_disabled':
+    case 'signup_disabled':
+    case 'user_not_found':
+      return 'No account uses that email. They are made by whoever runs this copy of Upkeep.'
+    case 'otp_expired':
+      return 'That code is wrong or has expired.'
+    case 'over_email_send_rate_limit':
+    case 'over_request_rate_limit':
+      return 'Too many tries. Wait a minute, then try again.'
+  }
+  // Every browser words a request that never got through differently.
+  return /fetch|load failed|network/i.test(message) ? "Couldn't reach the server." : message
+}
+
 /**
  * Ask for a one-time code by email.
  *
@@ -44,7 +62,7 @@ export async function requestSignInCode(email: string): Promise<void> {
     email: email.trim(),
     options: { shouldCreateUser: false },
   })
-  if (error) throw new Error(error.message)
+  if (error) throw new Error(inPlainWords(error))
 }
 
 /** Exchange the emailed 6-digit code for a session. */
@@ -55,5 +73,5 @@ export async function verifySignInCode(email: string, code: string): Promise<voi
     token: code.trim(),
     type: 'email',
   })
-  if (error) throw new Error(error.message)
+  if (error) throw new Error(inPlainWords(error))
 }

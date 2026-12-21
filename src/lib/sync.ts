@@ -3,7 +3,7 @@ import type { User } from '@supabase/supabase-js'
 import { PREFIX, KEYS, changedOutside, deviceOnly } from './storage'
 import { backupToJSON } from './backup'
 import { fingerprint, hashValue, merge3, type Base } from './merge'
-import { supabase } from './supabase'
+import { inPlainWords, supabase } from './supabase'
 
 export { hashValue }
 
@@ -405,22 +405,20 @@ async function fetchRows(userId: string, cursor: string | null): Promise<CloudRo
   if (!supabase) return []
   const out: CloudRow[] = []
   const since = cursor ? new Date(new Date(cursor).getTime() - CURSOR_OVERLAP_MS).toISOString() : null
-  let from = 0
   for (;;) {
     let query = supabase.from(TABLE).select(COLUMNS).eq('user_id', userId)
     if (since) query = query.gt('updated_at', since)
-    const { data, error } = await query
-      .order('updated_at')
-      .order('key')
-      .range(from, from + PAGE - 1)
-    if (error) throw new Error(error.message)
-    if (!data || data.length === 0) break
+    // Page by key, which never changes. Counting along rows sorted by time skipped
+    // one whenever another device saved something between two pages.
+    const last = out.at(-1)
+    if (last) query = query.gt('key', last.key)
+    const { data, error } = await query.order('key').limit(PAGE)
+    if (error) throw new Error(inPlainWords(error))
+    // Only an empty page is the end: PostgREST caps responses at the project's
+    // `max_rows`, so a short one can have more behind it.
+    if (!data || data.length === 0) return out
     out.push(...(data as CloudRow[]))
-    // Advance by what actually came back, never by the page size: PostgREST
-    // caps responses at the project's `max_rows`.
-    from += data.length
   }
-  return out
 }
 
 async function fetchKeys(userId: string, keys: string[]): Promise<CloudRow[]> {
@@ -432,7 +430,7 @@ async function fetchKeys(userId: string, keys: string[]): Promise<CloudRow[]> {
       .select(COLUMNS)
       .eq('user_id', userId)
       .in('key', keys.slice(i, i + MAX_CHUNK_ROWS))
-    if (error) throw new Error(error.message)
+    if (error) throw new Error(inPlainWords(error))
     out.push(...((data ?? []) as CloudRow[]))
   }
   return out
@@ -441,7 +439,7 @@ async function fetchKeys(userId: string, keys: string[]): Promise<CloudRow[]> {
 async function sendPuts(puts: Put[]): Promise<PutResult[]> {
   if (!supabase) return []
   const { data, error } = await supabase.rpc('upkeep_kv_put', { p_rows: puts })
-  if (error) throw new Error(error.message)
+  if (error) throw new Error(inPlainWords(error))
   return (data ?? []) as PutResult[]
 }
 
@@ -531,7 +529,8 @@ async function runCycle(reason: Reason): Promise<void> {
           // chunks go out in the same order every cycle. Keep going; this
           // chunk's keys stay unsynced and are offered again next cycle.
           check()
-          sendError ??= `${err instanceof Error ? err.message : String(err)} (first stuck key: ${slice[0].key})`
+          console.warn('[sync] could not send', slice.map(put => put.key), err)
+          sendError ??= err instanceof Error ? err.message : String(err)
           if (++failuresInARow >= MAX_CONSECUTIVE_FAILURES) break
           continue
         }
