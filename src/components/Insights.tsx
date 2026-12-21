@@ -5,7 +5,7 @@ import { COMPOUND_IDS, MUSCLE_LABELS } from '../lib/data'
 import { exerciseById, resolveLibrary } from '../lib/library'
 import { lastDays, parseKey } from '../lib/date'
 import { useLogDate } from '../lib/dateContext'
-import { change, reading, readings, TAPE_FIELDS, type MeasureKey } from '../lib/measurements'
+import { change, readings, TAPE_FIELDS, type MeasureKey } from '../lib/measurements'
 import { KEYS, readJSON } from '../lib/storage'
 import { dayMacros, targets, isMigratedDay } from '../lib/nutrition'
 import {
@@ -337,22 +337,12 @@ function CalorieChart({ days, kcal, partial, target, weights }: {
   const barW = (W - PAD_X * 2) / days.length
 
   const known = weights.filter((w): w is number => w != null)
-  const wMin = known.length ? Math.min(...known) : 0
-  const wMax = known.length ? Math.max(...known) : 1
-  const wSpan = wMax - wMin || 1
-
-  // Weight is measured occasionally, not daily; carry the last reading forward
-  // so the line stays continuous instead of breaking into disconnected dots.
-  let carried: number | null = null
-  const wPts: [number, number][] = []
-  weights.forEach((w, i) => {
-    if (w != null) carried = w
-    if (carried == null) return
-    wPts.push([
-      PAD_X + barW * (i + 0.5),
-      PAD_TOP + (1 - (carried - wMin) / wSpan) * plotH,
-    ])
-  })
+  const wMin = Math.min(...known)
+  const wSpan = Math.max(...known) - wMin
+  const wPts = weights.flatMap((w, i) => w == null ? [] : [[
+    PAD_X + barW * (i + 0.5),
+    PAD_TOP + (wSpan ? 1 - (w - wMin) / wSpan : 0.5) * plotH,
+  ]])
   const wLine = wPts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
   const targetY = target === null ? null : PAD_TOP + (1 - target / top) * plotH
 
@@ -396,9 +386,10 @@ export function NutritionSection() {
   const series = useMemo(() => macroSeries(days), [days])
   const t = useMemo(() => targets(), [])
 
+  // Weight is measured now and then, so each day has the last reading up to it.
   const weights = useMemo(() => {
-    const byDate = new Map(readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, []).map(m => [m.date, reading(m, 'weight')]))
-    return days.map(d => byDate.get(d) ?? null)
+    const ms = readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
+    return days.map(d => readings(ms.filter(m => m.date <= d), 'weight').at(-1) ?? null)
   }, [days])
 
   // Today isn't over, so it only counts while there is nothing else to go by.
@@ -439,7 +430,7 @@ export function NutritionSection() {
           </div>
           <p className="font-mono text-[11px] text-text-dim text-right leading-[16px]">
             {t ? `target ${t.kcal}` : 'no target'}
-            <span className="block text-text-faint">weight ──</span>
+            {weights.at(-1) != null && <span className="block text-text-faint">weight ──</span>}
           </p>
         </div>
 
