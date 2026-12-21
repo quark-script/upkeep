@@ -1,25 +1,10 @@
 import { SEED_FOODS } from './foods'
-import { KEYS } from './storage'
+import { KEYS, readJSON, readRaw, removeKey, writeJSON } from './storage'
 import { normaliseName as norm, sameName } from './text'
 import { latestBodyWeightKg, latestBmr } from './stats'
 import type {
   Food, FoodEntry, Macros, MacroTargets, LegacyTargetOverrides, Settings, MealSlot,
 } from './types'
-
-function read<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function write(key: string, value: unknown): void {
-  try { localStorage.setItem(key, JSON.stringify(value)) } catch (err) {
-    console.warn(`failed to persist ${key}`, err)
-  }
-}
 
 const ZERO: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 }
 
@@ -30,12 +15,12 @@ export { normaliseName as norm } from './text'
 // ─── Food library ────────────────────────────────────────────────────────────
 
 export function userFoods(): Food[] {
-  return read<Food[]>(KEYS.FOODS, [])
+  return readJSON<Food[]>(KEYS.FOODS, [])
 }
 
 /** Seed catalog plus user foods, each with its sparse overrides applied. */
 export function resolveFoods(): Food[] {
-  const prefs = read<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
+  const prefs = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
   return [...SEED_FOODS, ...userFoods()].map(f => (prefs[f.id] ? { ...f, ...prefs[f.id] } : f))
 }
 
@@ -46,22 +31,22 @@ export function foodById(id: string): Food | undefined {
 export function saveFood(food: Food): void {
   const foods = userFoods()
   const i = foods.findIndex(f => f.id === food.id)
-  write(KEYS.FOODS, i >= 0 ? foods.map((f, n) => (n === i ? food : f)) : [...foods, food])
+  writeJSON(KEYS.FOODS, i >= 0 ? foods.map((f, n) => (n === i ? food : f)) : [...foods, food])
 }
 
 /** Removes a user food. Past entries keep their own name and macros. */
 export function deleteFood(id: string): void {
-  write(KEYS.FOODS, userFoods().filter(f => f.id !== id))
+  writeJSON(KEYS.FOODS, userFoods().filter(f => f.id !== id))
 }
 
 export function setFoodPrefs(id: string, patch: Partial<Food>): void {
-  const prefs = read<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
-  write(KEYS.FOOD_PREFS, { ...prefs, [id]: { ...prefs[id], ...patch } })
+  const prefs = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
+  writeJSON(KEYS.FOOD_PREFS, { ...prefs, [id]: { ...prefs[id], ...patch } })
 }
 
 /** True when the user has corrected this food's data. */
 export function hasFoodPrefs(id: string): boolean {
-  const p = read<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})[id]
+  const p = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})[id]
   // `lastUsedAt` is bookkeeping, not an edit: a food that has only been logged
   // must not read as "edited".
   return !!p && Object.keys(p).some(k => k !== 'lastUsedAt')
@@ -69,10 +54,10 @@ export function hasFoodPrefs(id: string): boolean {
 
 /** Drop the user's corrections, keeping their usage history. */
 export function clearFoodPrefs(id: string): void {
-  const all = read<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
+  const all = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
   if (!all[id]) return
   const { lastUsedAt } = all[id]
-  write(KEYS.FOOD_PREFS, { ...all, [id]: lastUsedAt !== undefined ? { lastUsedAt } : {} })
+  writeJSON(KEYS.FOOD_PREFS, { ...all, [id]: lastUsedAt !== undefined ? { lastUsedAt } : {} })
 }
 
 /** Foods eaten in the last `days` days, most recently used first. */
@@ -155,7 +140,7 @@ export function macrosFor(
 // ─── A day's entries ─────────────────────────────────────────────────────────
 
 export function dayEntries(date: string): FoodEntry[] {
-  return read<FoodEntry[]>(KEYS.foodDay(date), [])
+  return readJSON<FoodEntry[]>(KEYS.foodDay(date), [])
 }
 
 /**
@@ -246,7 +231,7 @@ const LEGACY_FAT_FRACTION = 0.25
 const LEGACY_BMR_FALLBACK = 1500
 
 function legacyProteinTargetG(): number {
-  const explicit = read<Settings | null>(KEYS.SETTINGS, null)?.proteinTargetG
+  const explicit = readJSON<Settings | null>(KEYS.SETTINGS, null)?.proteinTargetG
   if (typeof explicit === 'number' && explicit > 0) return Math.round(explicit)
   const bw = latestBodyWeightKg()
   return bw > 0 ? Math.round(bw * LEGACY_PROTEIN_G_PER_KG) : LEGACY_PROTEIN_TARGET_FALLBACK
@@ -257,19 +242,14 @@ function legacyProteinTargetG(): number {
  * startup migration normally materialises their calculated values, but this
  * fallback also preserves them if localStorage is too full to snapshot/write.
  */
-function isLegacyTargetInstall(): boolean {
-  if (hasCurrentTargetSetup()) return false
-  try {
-    return localStorage.getItem(KEYS.PROFILE) != null ||
-      localStorage.getItem(KEYS.TARGETS) != null
-  } catch {
-    return false
-  }
+export function isLegacyTargetInstall(): boolean {
+  return !hasCurrentTargetSetup() &&
+    (readRaw(KEYS.PROFILE) != null || readRaw(KEYS.TARGETS) != null)
 }
 
 /** The four targets explicitly saved by the user. */
 export function targets(): MacroTargets | null {
-  const o = read<LegacyTargetOverrides | null>(KEYS.TARGETS, null)
+  const o = readJSON<LegacyTargetOverrides | null>(KEYS.TARGETS, null)
   const complete = o !== null &&
     Number.isFinite(o.kcal) && o.kcal! > 0 &&
     Number.isFinite(o.protein) && o.protein! >= 0 &&
@@ -284,7 +264,7 @@ export function targets(): MacroTargets | null {
 }
 
 /** Resolve targets exactly as releases before manual target setup did. */
-export function legacyTargets(o = read<LegacyTargetOverrides>(KEYS.TARGETS, {})): MacroTargets {
+export function legacyTargets(o = readJSON<LegacyTargetOverrides>(KEYS.TARGETS, {})): MacroTargets {
   const bmr = latestBmr()
   const activityFactor = o.activityFactor ?? LEGACY_DEFAULT_ACTIVITY
   const goalDelta = o.goalDelta ?? LEGACY_DEFAULT_GOAL_DELTA
@@ -300,23 +280,19 @@ export function legacyTargets(o = read<LegacyTargetOverrides>(KEYS.TARGETS, {}))
 export const TARGET_SETUP_VERSION = 1
 
 export function hasCurrentTargetSetup(): boolean {
-  return read<number | null>(KEYS.TARGET_SETUP, null) === TARGET_SETUP_VERSION
+  return readJSON<number | null>(KEYS.TARGET_SETUP, null) === TARGET_SETUP_VERSION
 }
 
 export function markTargetSetupComplete(): void {
-  write(KEYS.TARGET_SETUP, TARGET_SETUP_VERSION)
+  writeJSON(KEYS.TARGET_SETUP, TARGET_SETUP_VERSION)
 }
 
 export function setTargets(value: MacroTargets): void {
-  write(KEYS.TARGETS, value)
+  writeJSON(KEYS.TARGETS, value)
   markTargetSetupComplete()
 }
 
 export function clearTargets(): void {
-  try {
-    localStorage.removeItem(KEYS.TARGETS)
-  } catch (err) {
-    console.warn('failed to clear nutrition targets', err)
-  }
+  removeKey(KEYS.TARGETS)
   markTargetSetupComplete()
 }

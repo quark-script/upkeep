@@ -4,7 +4,7 @@ import { Trophy, Activity } from 'lucide-react'
 import { COMPOUND_IDS, MUSCLE_LABELS } from '../lib/data'
 import { exerciseById, resolveLibrary } from '../lib/library'
 import { dateKey, parseKey } from '../lib/date'
-import { KEYS } from '../lib/storage'
+import { KEYS, readJSON } from '../lib/storage'
 import { dayMacros, targets, isMigratedDay } from '../lib/nutrition'
 import { bestE1RM, latestBodyWeightKg, logUnit, setVolume } from '../lib/stats'
 import type { Session, MeasurementEntry, ExerciseLog, Macros, MuscleGroup } from '../lib/types'
@@ -470,9 +470,7 @@ export function NutritionSection() {
   const t = useMemo(() => targets(), [])
 
   const weights = useMemo(() => {
-    let ms: MeasurementEntry[] = []
-    try { ms = JSON.parse(localStorage.getItem(KEYS.MEASUREMENTS) ?? '[]') } catch { ms = [] }
-    const byDate = new Map(ms.map(m => [m.date, m.weight]))
+    const byDate = new Map(readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, []).map(m => [m.date, m.weight]))
     return days.map(d => byDate.get(d) ?? null)
   }, [days])
 

@@ -3,7 +3,7 @@ import { normaliseName, upsertCustom } from './library'
 import { sameName } from './text'
 import {
   norm, resolveFoods, foodById, saveFood, setFoodPrefs, macrosFor,
-  hasCurrentTargetSetup, legacyTargets, TARGET_SETUP_VERSION,
+  isLegacyTargetInstall, legacyTargets, TARGET_SETUP_VERSION,
 } from './nutrition'
 import { KEYS, PREFIX, DAY_PREFIXES } from './storage'
 import type {
@@ -466,18 +466,8 @@ export function migrateProteinDays(): void {
   console.info(`migration: converted ${entries} checkbox ticks across ${days} days`)
 }
 
-export function needsLegacyTargetMigration(): boolean {
-  if (hasCurrentTargetSetup()) return false
-  try {
-    return localStorage.getItem(KEYS.PROFILE) != null ||
-      localStorage.getItem(KEYS.TARGETS) != null
-  } catch {
-    return false
-  }
-}
-
 export function migrateLegacyTargets(): void {
-  if (!needsLegacyTargetMigration()) return
+  if (!isLegacyTargetInstall()) return
   localStorage.setItem(KEYS.TARGETS, JSON.stringify(legacyTargets()))
   localStorage.setItem(KEYS.TARGET_SETUP, JSON.stringify(TARGET_SETUP_VERSION))
 }
@@ -486,5 +476,5 @@ export function migrateLegacyTargets(): void {
 export function runMigrations(): void {
   runOnce('orphan-exercises-v1', migrateOrphanExercises)
   runOnce('protein-days-v1', migrateProteinDays)
-  if (needsLegacyTargetMigration()) runOnce('manual-targets-v1', migrateLegacyTargets)
+  if (isLegacyTargetInstall()) runOnce('manual-targets-v1', migrateLegacyTargets)
 }

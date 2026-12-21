@@ -1,33 +1,18 @@
 import { EXERCISES } from './data'
-import { KEYS } from './storage'
+import { KEYS, readJSON, writeJSON } from './storage'
 import { normaliseName as normalise, sameName } from './text'
 import type { Exercise, ExercisePrefs, DayPlan, WorkoutType } from './types'
-
-function read<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function write(key: string, value: unknown): void {
-  try { localStorage.setItem(key, JSON.stringify(value)) } catch (err) {
-    console.warn(`failed to persist ${key}`, err)
-  }
-}
 
 /** Re-exported so existing importers keep working; the rule lives in `./text`. */
 export { normaliseName } from './text'
 
 /** User-created exercises only. Seed lifts are never stored. */
 export function customExercises(): Exercise[] {
-  return read<Exercise[]>(KEYS.EXERCISES, [])
+  return readJSON<Exercise[]>(KEYS.EXERCISES, [])
 }
 
 function prefs(): Record<string, ExercisePrefs> {
-  return read<Record<string, ExercisePrefs>>(KEYS.EXERCISE_PREFS, {})
+  return readJSON<Record<string, ExercisePrefs>>(KEYS.EXERCISE_PREFS, {})
 }
 
 export function prefsFor(id: string): ExercisePrefs {
@@ -79,7 +64,7 @@ export function exerciseById(id: string): Exercise | undefined {
  */
 export function planFor(type: WorkoutType): Exercise[] {
   const p = prefs()
-  const ids = read<DayPlan>(KEYS.DAY_PLAN, {})[type]
+  const ids = readJSON<DayPlan>(KEYS.DAY_PLAN, {})[type]
   // An empty saved plan is a real choice, not an absent one: dropping the last
   // lift from a day must leave it empty, never resurrect the seed defaults.
   if (Array.isArray(ids)) {
@@ -94,7 +79,7 @@ export function planFor(type: WorkoutType): Exercise[] {
 
 /** True once the user has edited this day's list; drives "Reset to default". */
 export function hasCustomPlan(type: WorkoutType): boolean {
-  return Array.isArray(read<DayPlan>(KEYS.DAY_PLAN, {})[type])
+  return Array.isArray(readJSON<DayPlan>(KEYS.DAY_PLAN, {})[type])
 }
 
 /**
@@ -106,23 +91,23 @@ export function hasCustomPlan(type: WorkoutType): boolean {
  * reordered or dropped, an irreversible config edit from an unrelated action.
  */
 function planIds(type: WorkoutType): string[] {
-  const saved = read<DayPlan>(KEYS.DAY_PLAN, {})[type]
+  const saved = readJSON<DayPlan>(KEYS.DAY_PLAN, {})[type]
   if (Array.isArray(saved)) return saved
   return EXERCISES.filter(e => e.day.includes(type) && !e.optional).map(e => e.id)
 }
 
 export function setPlan(type: WorkoutType, ids: string[]): void {
-  write(KEYS.DAY_PLAN, { ...read<DayPlan>(KEYS.DAY_PLAN, {}), [type]: ids })
+  writeJSON(KEYS.DAY_PLAN, { ...readJSON<DayPlan>(KEYS.DAY_PLAN, {}), [type]: ids })
 }
 
 export function resetPlan(type: WorkoutType): void {
-  const { [type]: _drop, ...rest } = read<DayPlan>(KEYS.DAY_PLAN, {})
-  write(KEYS.DAY_PLAN, rest)
+  const { [type]: _drop, ...rest } = readJSON<DayPlan>(KEYS.DAY_PLAN, {})
+  writeJSON(KEYS.DAY_PLAN, rest)
 }
 
 export function setPrefs(id: string, patch: Partial<ExercisePrefs>): void {
   const all = prefs()
-  write(KEYS.EXERCISE_PREFS, { ...all, [id]: { ...all[id], ...patch } })
+  writeJSON(KEYS.EXERCISE_PREFS, { ...all, [id]: { ...all[id], ...patch } })
 }
 
 /** Drop one overridden field so the seed value shows through again. */
@@ -130,7 +115,7 @@ export function clearPref(id: string, field: keyof ExercisePrefs): void {
   const all = prefs()
   if (!all[id]) return
   const { [field]: _drop, ...rest } = all[id]
-  write(KEYS.EXERCISE_PREFS, { ...all, [id]: rest })
+  writeJSON(KEYS.EXERCISE_PREFS, { ...all, [id]: rest })
 }
 
 /**
@@ -190,7 +175,7 @@ export function upsertCustom(name: string, patch: Partial<Exercise> = {}): Exerc
     custom: true,
     ...patch,
   }
-  write(KEYS.EXERCISES, [...customs, created])
+  writeJSON(KEYS.EXERCISES, [...customs, created])
   return created
 }
 
@@ -198,7 +183,7 @@ export function upsertCustom(name: string, patch: Partial<Exercise> = {}): Exerc
 export function renameCustom(id: string, name: string): void {
   const trimmed = name.trim()
   if (!trimmed) return
-  write(KEYS.EXERCISES, customExercises().map(c => (c.id === id ? { ...c, name: trimmed } : c)))
+  writeJSON(KEYS.EXERCISES, customExercises().map(c => (c.id === id ? { ...c, name: trimmed } : c)))
 }
 
 /**
@@ -246,7 +231,7 @@ export function searchLibrary(query: string, type: WorkoutType): Exercise[] {
 // workout screen asks whether it still belongs on the day.
 
 function streaks(): Record<string, number> {
-  return read<Record<string, number>>(KEYS.SKIP_STREAKS, {})
+  return readJSON<Record<string, number>>(KEYS.SKIP_STREAKS, {})
 }
 
 export function skipStreak(id: string): number {
@@ -256,7 +241,7 @@ export function skipStreak(id: string): number {
 export function bumpSkipStreak(id: string): number {
   const all = streaks()
   const next = (all[id] ?? 0) + 1
-  write(KEYS.SKIP_STREAKS, { ...all, [id]: next })
+  writeJSON(KEYS.SKIP_STREAKS, { ...all, [id]: next })
   return next
 }
 
@@ -264,7 +249,7 @@ export function resetSkipStreak(id: string): void {
   const all = streaks()
   if (!all[id]) return
   const { [id]: _drop, ...rest } = all
-  write(KEYS.SKIP_STREAKS, rest)
+  writeJSON(KEYS.SKIP_STREAKS, rest)
 }
 
 /**

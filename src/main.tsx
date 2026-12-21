@@ -2,9 +2,9 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
-import { migrateLegacyKeys } from './lib/storage'
+import { migrateLegacyKeys, watchOtherTabs } from './lib/storage'
 import { runMigrations } from './lib/migrations'
-import { startSync, markMounted } from './lib/sync'
+import { startSync } from './lib/sync'
 import './index.css'
 
 // Both must run before any component reads storage, and in this order:
@@ -13,16 +13,16 @@ import './index.css'
 migrateLegacyKeys()
 runMigrations()
 
-// Cloud sync starts after the local data is in its final shape and is inert
-// until signed in. Wait briefly for the first pull so screens mount with this device already up
-// to date; anything that lands later reloads the page instead (see sync.ts).
-void startSync().finally(() => {
-  ReactDOM.createRoot(document.getElementById('root')!).render(
-    <React.StrictMode>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </React.StrictMode>
-  )
-  markMounted()
-})
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  </React.StrictMode>
+)
+
+watchOtherTabs()
+
+// Starts after the local data is in its final shape, and does nothing until
+// signed in. The app never waits for it.
+void startSync()

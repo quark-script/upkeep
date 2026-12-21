@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { KEYS } from './storage'
 import { FakeCloud } from './__fixtures__/fakeCloud'
+import { memoryStorage } from './__fixtures__/memoryStorage'
 import type { CloudRow, Put } from './sync'
 
 /**
  * Drives the real sync cycle (`startSync` → `runCycle`) against a fake Supabase
  * client backed by FakeCloud, covering the moments that decide whether data
- * survives: a device's first run, and a replace that must win.
+ * survives: a device's first run, a replace that must win, and a tap while a
+ * cycle is still talking to the cloud.
  */
 
 const USER = { id: 'user-1', email: 'me@example.com' }
@@ -16,7 +18,7 @@ vi.mock('./supabase', () => ({
   get supabase() { return env.client },
 }))
 
-function fakeClient(cloud: FakeCloud, sent: Put[][]) {
+function fakeClient(cloud: FakeCloud, sent: Put[][], onSend: () => void) {
   const query = () => {
     let since: string | null = null
     let keys: string[] | null = null
@@ -49,31 +51,15 @@ function fakeClient(cloud: FakeCloud, sent: Put[][]) {
     from: () => query(),
     rpc: async (_fn: string, args: { p_rows: Put[] }) => {
       sent.push(args.p_rows)
+      onSend()
       return { data: cloud.put(args.p_rows), error: null }
     },
   }
 }
 
-/** localStorage whose stored keys show up in Object.keys, like the real one. */
-function memoryStorage(): Storage {
-  const store = {} as Record<string, string>
-  const methods = {
-    getItem: (k: string) => (k in store ? store[k] : null),
-    setItem: (k: string, v: string) => { store[k] = String(v) },
-    removeItem: (k: string) => { delete store[k] },
-    clear: () => { for (const k of Object.keys(store)) delete store[k] },
-    key: (i: number) => Object.keys(store)[i] ?? null,
-  }
-  for (const [name, fn] of Object.entries(methods)) {
-    Object.defineProperty(store, name, { value: fn, enumerable: false })
-  }
-  Object.defineProperty(store, 'length', { get: () => Object.keys(store).length, enumerable: false })
-  return store as unknown as Storage
-}
-
 let cloud: FakeCloud
 let sent: Put[][]
-let reload: ReturnType<typeof vi.fn>
+let onSend: () => void
 
 const get = (key: string) => {
   const raw = localStorage.getItem(key)
@@ -85,24 +71,19 @@ const ids = (v: unknown) => (v as { id: string }[]).map(x => x.id)
 async function boot() {
   vi.resetModules()
   const sync = await import('./sync')
+  const storage = await import('./storage')
   await sync.startSync()
-  return sync
+  return { ...sync, ...storage }
 }
 
 beforeEach(() => {
   cloud = new FakeCloud()
   sent = []
-  reload = vi.fn()
-  env.client = fakeClient(cloud, sent)
-  const storage = memoryStorage()
-  vi.stubGlobal('localStorage', storage)
+  onSend = () => {}
+  env.client = fakeClient(cloud, sent, () => onSend())
+  vi.stubGlobal('localStorage', memoryStorage())
   vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: () => {} })
-  vi.stubGlobal('window', {
-    setInterval: () => 0,
-    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
-    addEventListener: () => {},
-    location: { reload },
-  })
+  vi.stubGlobal('window', { setInterval: () => 0, addEventListener: () => {} })
 })
 
 describe('sync cycle', () => {
@@ -117,7 +98,6 @@ describe('sync cycle', () => {
     // Nothing was ever offered to the cloud as an empty list.
     const offered = sent.flat().filter(p => p.key === KEYS.MEDICINES).map(p => p.raw)
     expect(offered).not.toContain('[]')
-    expect(reload).not.toHaveBeenCalled()   // pulled before mount: no reload needed
   })
 
   it("the original device's first run on new code keeps its own meds", async () => {
@@ -156,16 +136,37 @@ describe('sync cycle', () => {
     expect(localStorage.getItem(KEYS.SYNC_OVERWRITE)).toBeNull()
   })
 
-  it('reloads the open app when a later pull changes local data', async () => {
+  it('rebuilds the open screens before it sends anything, so a tap never undoes a merge', async () => {
+    set(KEYS.MEDICINES, [{ id: 'mine' }])
+    const app = await boot()
+
+    // Another device adds a medicine; this one has a change of its own to send.
+    const row = cloud.rows.get(KEYS.MEDICINES)!
+    cloud.put([{ key: KEYS.MEDICINES, raw: JSON.stringify([{ id: 'mine' }, { id: 'theirs' }]), deleted: false, base: row.version }])
     set(KEYS.SETTINGS, { theme: 'vault' })
-    const sync = await boot()
-    sync.markMounted()
 
-    // Another device adds a medicine.
-    cloud.put([{ key: KEYS.MEDICINES, raw: JSON.stringify([{ id: 'new' }]), deleted: false, base: null }])
-    await sync.sync('pull')
+    const before = app.outsideChanges()
+    let rebuilt = 0
+    onSend = () => {
+      onSend = () => {}
+      rebuilt = app.outsideChanges() - before
+      // The tap: a screen adds to the list it is showing, which is what is stored.
+      app.writeJSON(KEYS.MEDICINES, [...app.readJSON<{ id: string }[]>(KEYS.MEDICINES, []), { id: 'tapped' }])
+    }
+    await app.sync('pull')
+    await app.sync('push')   // the timer's next tick
 
-    expect(ids(get(KEYS.MEDICINES))).toEqual(['new'])
-    expect(reload).toHaveBeenCalledTimes(1)
+    expect(rebuilt).toBe(1)
+    expect(ids(cloud.value(KEYS.MEDICINES))).toEqual(['mine', 'theirs', 'tapped'])
+  })
+
+  it('leaves the screens alone when a pull brings nothing new', async () => {
+    set(KEYS.MEDICINES, [{ id: 'mine' }])
+    const app = await boot()
+    const before = app.outsideChanges()
+
+    await app.sync('pull')
+
+    expect(app.outsideChanges()).toBe(before)
   })
 })

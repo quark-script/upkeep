@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { format, subDays } from 'date-fns'
 import { Dumbbell, Moon, CheckSquare, ChevronRight, ArrowRight, StickyNote, Pill, Sparkles } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
-import { KEYS } from '../lib/storage'
+import { KEYS, readJSON, writeJSON } from '../lib/storage'
 import { useLogDate } from '../lib/dateContext'
 import { dateKey, todayKey, parseKey } from '../lib/date'
 import { sessionVolume, logUnit, formatSet, topSet } from '../lib/stats'
@@ -49,15 +49,6 @@ const ENTITIES = [
   { key: 'meds',    label: 'Meds',     icon: Pill,        to: '/daily',   section: 'meds' },
   { key: 'skin',    label: 'Skincare', icon: Sparkles,    to: '/daily',   section: 'skin' },
 ] as const
-
-function readJSON<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
 
 export default function History() {
   const navigate = useNavigate()
@@ -161,7 +152,7 @@ export default function History() {
   const goEdit = (key: string, to: string, section?: string) => {
     setActiveDate(key)
     if (section) {
-      try { localStorage.setItem(KEYS.DAILY_SECTION, JSON.stringify(section)) } catch {}
+      writeJSON(KEYS.DAILY_SECTION, section)
     }
     navigate(to)
   }

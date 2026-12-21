@@ -1,5 +1,5 @@
 import { format, subDays } from 'date-fns'
-import { KEYS, DAY_PREFIXES } from './storage'
+import { KEYS, DAY_PREFIXES, readJSON } from './storage'
 import { dateKey, parseKey } from './date'
 import { exerciseById } from './library'
 import { sessionVolume, bestE1RM, logUnit, formatSet, topSet, latestBodyWeightKg } from './stats'
@@ -21,26 +21,20 @@ export function exerciseName(log: ExerciseLog): string {
 
 // ─── Shared maths ────────────────────────────────────────────────────────────
 
-function readDayKeys<T>(prefix: string, skip?: (k: string) => boolean): { date: string; value: T }[] {
+function readDayKeys<T>(prefix: string): { date: string; value: T }[] {
   return Object.keys(localStorage)
-    .filter(k => k.startsWith(prefix) && !(skip?.(k) ?? false))
+    .filter(k => k.startsWith(prefix))
     .sort()
-    .map(k => {
-      try {
-        return { date: k.replace(prefix, ''), value: JSON.parse(localStorage.getItem(k) ?? 'null') as T }
-      } catch {
-        return null
-      }
-    })
-    .filter((x): x is { date: string; value: T } => x !== null)
+    .map(k => ({ date: k.slice(prefix.length), value: readJSON<T | null>(k, null) }))
+    .filter((x): x is { date: string; value: T } => x.value !== null)
 }
 
 // ─── Clean, self-describing report (JSON) ────────────────────────────────────
 
 export function buildReport() {
-  const sessions = JSON.parse(localStorage.getItem(KEYS.SESSIONS) ?? '[]') as Session[]
-  const measurements = JSON.parse(localStorage.getItem(KEYS.MEASUREMENTS) ?? '[]') as MeasurementEntry[]
-  const profile = JSON.parse(localStorage.getItem(KEYS.PROFILE) ?? 'null') as Profile | null
+  const sessions = readJSON<Session[]>(KEYS.SESSIONS, [])
+  const measurements = readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
+  const profile = readJSON<Profile | null>(KEYS.PROFILE, null)
 
   const workouts = sessions
     .filter(s => s.finishedAt !== null)
@@ -95,8 +89,8 @@ export function buildReport() {
       })),
     }))
 
-  const meds = JSON.parse(localStorage.getItem(KEYS.MEDICINES) ?? '[]') as Medicine[]
-  const skin = JSON.parse(localStorage.getItem(KEYS.SKINCARE) ?? '[]') as SkinStep[]
+  const meds = readJSON<Medicine[]>(KEYS.MEDICINES, [])
+  const skin = readJSON<SkinStep[]>(KEYS.SKINCARE, [])
   const medName = new Map(meds.map(m => [m.id, m.dose ? `${m.name} ${m.dose}` : m.name]))
   const skinName = new Map(skin.map(s => [s.id, s.brand ? `${s.brand} ${s.label}` : s.label]))
 
@@ -277,11 +271,11 @@ export function buildWeeklyDigest(): string {
   const endKey = dateKey(today)
   const inWin = (d: string) => d >= startKey && d <= endKey
 
-  const allSessions = JSON.parse(localStorage.getItem(KEYS.SESSIONS) ?? '[]') as Session[]
+  const allSessions = readJSON<Session[]>(KEYS.SESSIONS, [])
   const sessions = allSessions
     .filter(s => s.finishedAt !== null && inWin(s.date))
     .sort((a, b) => a.date.localeCompare(b.date))
-  const profile = JSON.parse(localStorage.getItem(KEYS.PROFILE) ?? 'null') as Profile | null
+  const profile = readJSON<Profile | null>(KEYS.PROFILE, null)
 
   const L: string[] = []
   L.push('# Upkeep weekly digest')
@@ -360,7 +354,7 @@ export function buildWeeklyDigest(): string {
   }
 
   // Body
-  const ms = (JSON.parse(localStorage.getItem(KEYS.MEASUREMENTS) ?? '[]') as MeasurementEntry[])
+  const ms = readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
     .sort((a, b) => a.date.localeCompare(b.date))
   if (ms.length > 0) {
     const latest = ms.at(-1)!
@@ -374,7 +368,7 @@ export function buildWeeklyDigest(): string {
   }
 
   // Medicines
-  const meds = (JSON.parse(localStorage.getItem(KEYS.MEDICINES) ?? '[]') as Medicine[]).filter(m => m.active)
+  const meds = readJSON<Medicine[]>(KEYS.MEDICINES, []).filter(m => m.active)
   if (meds.length > 0) {
     const winDays = readDayKeys<Record<string, boolean>>(DAY_PREFIXES.meds).filter(({ date }) => inWin(date))
     const checks: Record<string, Record<string, boolean>> = {}
@@ -394,7 +388,7 @@ export function buildWeeklyDigest(): string {
   }
 
   // Skincare
-  const skin = (JSON.parse(localStorage.getItem(KEYS.SKINCARE) ?? '[]') as SkinStep[]).filter(s => s.active)
+  const skin = readJSON<SkinStep[]>(KEYS.SKINCARE, []).filter(s => s.active)
   if (skin.length > 0) {
     const winDays = readDayKeys<Record<string, boolean>>(DAY_PREFIXES.skin).filter(({ date }) => inWin(date))
     const checks: Record<string, Record<string, boolean>> = {}

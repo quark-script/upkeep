@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { subDays } from 'date-fns'
 import { Pill as PillIcon, Plus, X, Pencil, Trash2 } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
-import { KEYS } from '../lib/storage'
+import { KEYS, readJSON } from '../lib/storage'
 import { dateKey, parseKey, todayKey } from '../lib/date'
 import {
   isDue, scheduleLabel, nextDueLabel, adherence, SLOT_ORDER, SLOT_LABELS,
@@ -12,15 +12,6 @@ import type { Medicine, MedForm, DaySlot } from '../lib/types'
 import { Card, Btn, Pill } from './ui'
 
 const FORMS: MedForm[] = ['tablet', 'capsule', 'sachet', 'drops', 'injection', 'other']
-
-function readChecks(key: string): Record<string, boolean> {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {}
-  } catch {
-    return {}
-  }
-}
 
 // ─── Editor sheet ─────────────────────────────────────────────────────────────
 
@@ -162,7 +153,7 @@ export function MedicinesCard({ date, isToday }: { date: string; isToday: boolea
   const stats = useMemo(() => {
     const days = Array.from({ length: 30 }, (_, i) => dateKey(subDays(parseKey(date), i)))
     const checks: Record<string, Record<string, boolean>> = {}
-    days.forEach(d => { checks[d] = d === date ? taken : readChecks(KEYS.medsDay(d)) })
+    days.forEach(d => { checks[d] = d === date ? taken : readJSON<Record<string, boolean>>(KEYS.medsDay(d), {}) })
     return meds.filter(m => m.active).reduce(
       (acc, m) => {
         const a = adherence(m.schedule, checks, m.id, days, m.startedOn)

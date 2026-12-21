@@ -27,6 +27,7 @@ export const KEYS = {
   MEDICINES: `${PREFIX}medicines`,
   SKINCARE: `${PREFIX}skincare`,
   DAILY_SECTION: `${PREFIX}daily-section`,
+  INSTALL_DISMISSED: `${PREFIX}install-dismissed`,
   foodDay:      (date: string) => `${PREFIX}food:${date}`,
   proteinDay:   (date: string) => `${PREFIX}protein:${date}`,
   proteinExtra: (date: string) => `${PREFIX}protein-extra:${date}`,
@@ -45,6 +46,121 @@ export const DAY_PREFIXES = {
   meds:    `${PREFIX}meds-day:`,
   skin:    `${PREFIX}skin-day:`,
 } as const
+
+// ─── Device-only keys ────────────────────────────────────────────────────────
+
+// About this device rather than about you: never synced, backed up or restored.
+//
+// `SYNC_STATE` is load-bearing here: it records which keys this device has
+// already pushed to the cloud. Carrying it onto another device, or restoring
+// it onto a fresh install, would convince that device everything was already
+// uploaded, and it would never seed.
+const DEVICE_KEYS = new Set<string>([
+  KEYS.REST_END, KEYS.LAST_BACKUP, KEYS.SYNC_STATE, KEYS.SYNC_OVERWRITE,
+  KEYS.DAILY_SECTION, KEYS.INSTALL_DISMISSED,
+])
+
+// Pre-migration snapshots are a local undo buffer, not portable data: they hold
+// a full copy of everything else, so carrying them would roughly double every
+// backup for no gain on the other device.
+// `KEYS.MIGRATIONS` is deliberately NOT here: without it a restore onto a fresh
+// install would re-run every migration against already-migrated data.
+export const SNAPSHOT_PREFIX = `${PREFIX}snapshot:`
+
+export function deviceOnly(key: string): boolean {
+  return DEVICE_KEYS.has(key) || key.startsWith(SNAPSHOT_PREFIX)
+}
+
+// ─── Reading and writing ─────────────────────────────────────────────────────
+// Screens go through these, so whatever shows a value redraws when it changes,
+// and a value that couldn't be saved is never passed over in silence.
+
+const listeners = new Set<() => void>()
+
+/** Hear about every change to storage, whoever made it. */
+export function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+function notify(): void {
+  for (const listener of [...listeners]) listener()
+}
+
+export function readRaw(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+export function parseJSON<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return fallback
+  }
+}
+
+export function readJSON<T>(key: string, fallback: T): T {
+  return parseJSON(readRaw(key), fallback)
+}
+
+/** Save a value. False when it couldn't be saved, usually because storage is full. */
+export function writeJSON(key: string, value: unknown): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch (err) {
+    console.warn(`could not save "${key}"`, err)
+    saveFailed()
+    return false
+  }
+  notify()
+  return true
+}
+
+export function removeKey(key: string): void {
+  try {
+    localStorage.removeItem(key)
+  } catch (err) {
+    console.warn(`could not remove "${key}"`, err)
+  }
+  notify()
+}
+
+let saveFailed = () => {}
+
+/** Set what happens when a value can't be saved. */
+export function onSaveFailed(handler: () => void): void {
+  saveFailed = handler
+}
+
+// ─── Changes from outside ────────────────────────────────────────────────────
+// A sync pull or another tab changes storage behind the open screen's back. The
+// count goes up each time, and App rebuilds the screens when it does: some read
+// storage only as they open, and would otherwise save an old copy over the change.
+
+let outside = 0
+
+export function outsideChanges(): number {
+  return outside
+}
+
+export function changedOutside(): void {
+  outside++
+  notify()
+}
+
+export function watchOtherTabs(): void {
+  window.addEventListener('storage', e => {
+    // A null key is another tab clearing everything.
+    if (e.key == null || (e.key.startsWith(PREFIX) && !deviceOnly(e.key))) changedOutside()
+  })
+}
+
+// ─── The old prefix ──────────────────────────────────────────────────────────
 
 /**
  * One-time rename of `gainz:*` keys to `upkeep:*`.

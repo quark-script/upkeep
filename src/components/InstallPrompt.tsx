@@ -1,20 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Download, X } from 'lucide-react'
+import { useLocalStorage } from '../hooks/useLocalStorage'
+import { KEYS } from '../lib/storage'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
 
-const DISMISSED_KEY = 'upkeep:install-dismissed'
-
 // Chrome fires `beforeinstallprompt` only when the app is installable and not
 // already installed, so this stays hidden once Upkeep is on the home screen.
 export function InstallPrompt() {
   const [evt, setEvt] = useState<BeforeInstallPromptEvent | null>(null)
-  const [hidden, setHidden] = useState(() => {
-    try { return localStorage.getItem(DISMISSED_KEY) === '1' } catch { return false }
-  })
+  const [dismissed, setDismissed] = useLocalStorage(KEYS.INSTALL_DISMISSED, 0)
 
   useEffect(() => {
     const onPrompt = (e: Event) => {
@@ -30,12 +28,7 @@ export function InstallPrompt() {
     }
   }, [])
 
-  if (!evt || hidden) return null
-
-  const dismiss = () => {
-    try { localStorage.setItem(DISMISSED_KEY, '1') } catch {}
-    setHidden(true)
-  }
+  if (!evt || dismissed) return null
 
   return (
     <div className="bg-panel border border-[var(--color-panel-border)] rounded-card-lg shadow-card flex items-center gap-3 px-4 py-3.5">
@@ -55,7 +48,7 @@ export function InstallPrompt() {
         Install
       </button>
       <button
-        onClick={dismiss}
+        onClick={() => setDismissed(1)}
         aria-label="Dismiss"
         className="shrink-0 w-6 h-6 flex items-center justify-center bg-transparent border-none cursor-pointer text-text-faint"
       >

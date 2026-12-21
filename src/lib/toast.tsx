@@ -1,6 +1,7 @@
 import {
   createContext, useContext, useState, useCallback, useRef, useEffect, type ReactNode,
 } from 'react'
+import { onSaveFailed } from './storage'
 
 interface ToastSpec {
   message: string
@@ -33,6 +34,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+
+  useEffect(() => onSaveFailed(() => show({
+    message: "This browser's storage is full, so that wasn't saved.",
+    durationMs: 8000,
+  })), [show])
 
   return (
     <ToastContext.Provider value={show}>

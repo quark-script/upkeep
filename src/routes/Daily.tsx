@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Moon, Clock, Sunrise } from 'lucide-react'
 import { format, subDays, eachDayOfInterval } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
-import { KEYS } from '../lib/storage'
+import { KEYS, readJSON } from '../lib/storage'
 import { sleepDurationH } from '../lib/sleep'
 import { useLogDate } from '../lib/dateContext'
 import { parseKey, dateKey } from '../lib/date'
@@ -76,15 +76,9 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
   const last7 = eachDayOfInterval({ start: subDays(today, 6), end: today })
 
   const weekData = last7.map(day => {
-    const key = KEYS.sleepDay(format(day, 'yyyy-MM-dd'))
     const isTdy = format(day, 'yyyy-MM-dd') === format(today, 'yyyy-MM-dd')
-    try {
-      const raw = localStorage.getItem(key)
-      const entry: SleepEntry = raw ? JSON.parse(raw) : {}
-      return { day, label: format(day, 'EEE').slice(0, 2), isToday: isTdy, ...entry, dur: sleepDurationH(entry) }
-    } catch {
-      return { day, label: format(day, 'EEE').slice(0, 2), isToday: isTdy, dur: null }
-    }
+    const entry = readJSON<SleepEntry>(KEYS.sleepDay(dateKey(day)), {})
+    return { day, label: format(day, 'EEE').slice(0, 2), isToday: isTdy, ...entry, dur: sleepDurationH(entry) }
   })
 
   const complete = weekData.filter(d => d.bed != null && d.awake != null)

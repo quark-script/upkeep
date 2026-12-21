@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { PREFIX, KEYS } from './storage'
-import { skipped, type BackupFile } from './backup'
+import { PREFIX, KEYS, changedOutside, deviceOnly } from './storage'
+import type { BackupFile } from './backup'
 import { fingerprint, hashValue, merge3, type Base } from './merge'
 import { supabase } from './supabase'
 
@@ -25,17 +25,13 @@ export { hashValue }
  * replaces: a freshly signed-in device used to upload its empty starter lists
  * over the real data in the cloud before ever reading it.
  *
- * Screens read localStorage once at mount, so a pull that changes local values
- * after the app has mounted reloads the page (immediately if visible, otherwise
- * on return). Pulls happen at startup, on sign-in and on returning to the app,
- * never on the 3-second timer, so a reload is never sprung on someone mid-tap
- * unless two devices edited the same thing at the same moment.
+ * A pull that changes local values rebuilds the open screens in the same tick
+ * (`changedOutside`). Any later and a tap could land in between, and the screen
+ * would save its old copy over the merge and push that to every device.
  */
 
 const TABLE = 'upkeep_kv'
 const SCAN_INTERVAL_MS = 3000
-/** How long startup waits for the first pull before showing the app anyway. */
-const STARTUP_WAIT_MS = 2500
 /** Re-read rows this far behind the cursor, in case of clock or commit skew. */
 const CURSOR_OVERLAP_MS = 60_000
 /** Rows per write, as a secondary bound behind the byte budget below. */
@@ -178,19 +174,6 @@ function persist(state: State, store: Store): boolean {
   }
 }
 
-/**
- * Persist progress, unless this device was wiped while a request was in flight.
- *
- * "Reset all data" and a `replace` restore delete every `upkeep:` key, this one
- * included. Re-creating the state after such a wipe would describe keys that no
- * longer exist locally, and the next push would tombstone the entire replica. So
- * a vanished state key means the cycle is abandoned, not completed.
- */
-function persistProgress(state: State, store: Store): boolean {
-  if (!statePresent(store)) return false
-  return persist(state, store)
-}
-
 export function clearSyncState(): void {
   try {
     localStorage.removeItem(KEYS.SYNC_STATE)
@@ -228,7 +211,7 @@ export function collectLocal(store: Store = browserStore): Map<string, string> {
     return out
   }
   for (const key of keys) {
-    if (!key.startsWith(PREFIX) || skipped(key)) continue
+    if (!key.startsWith(PREFIX) || deviceOnly(key)) continue
     const value = store.get(key)
     if (value != null) out.set(key, value)
   }
@@ -275,7 +258,7 @@ export function applyRows(
 ): string[] {
   const changed: string[] = []
   for (const row of rows) {
-    if (!row.key.startsWith(PREFIX) || skipped(row.key)) continue
+    if (!row.key.startsWith(PREFIX) || deviceOnly(row.key)) continue
     if (state.cursor == null || row.updated_at > state.cursor) state.cursor = row.updated_at
 
     const entry = state.keys[row.key]
@@ -466,16 +449,6 @@ async function sendPuts(puts: Put[]): Promise<PutResult[]> {
 
 type Reason = 'pull' | 'push'
 
-let mounted = false
-let reloadOnVisible = false
-
-/** Local values changed under mounted screens: they must re-read storage. */
-function localChanged(): void {
-  if (!mounted) return
-  if (document.visibilityState === 'visible') window.location.reload()
-  else reloadOnVisible = true
-}
-
 /** Abandon a cycle whose session ended or whose device was wiped mid-flight. */
 class Abandoned extends Error {}
 
@@ -489,13 +462,25 @@ async function runCycle(reason: Reason): Promise<void> {
   const state = readState(userId, store)
   lastPushAt = state.lastPushAt
 
+  // After every request: carry on only for the same account on the same data.
+  // "Reset all data" and a `replace` restore delete every `upkeep:` key, the sync
+  // state included. Re-creating it after such a wipe would describe keys that no
+  // longer exist locally, and the next push would tombstone the entire replica.
   const check = () => {
-    if (!currentUser || currentUser.id !== userId) throw new Abandoned()
+    if (currentUser?.id !== userId || !statePresent(store)) throw new Abandoned()
   }
   const save = () => {
-    if (!persistProgress(state, store)) throw new Abandoned()
+    if (!persist(state, store)) throw new Abandoned()
   }
-  let changed = false
+  const apply = (rows: CloudRow[], mode?: 'merge' | 'overwrite') => {
+    let changed = true   // assume so if storage fills up part-way
+    try {
+      changed = applyRows(state, rows, store, mode).length > 0
+    } finally {
+      if (changed) changedOutside()
+    }
+    save()
+  }
   let sendError: string | null = null
 
   try {
@@ -513,22 +498,20 @@ async function runCycle(reason: Reason): Promise<void> {
     notify()
 
     // Claim the state key before the first request. From here on its absence
-    // means a wipe happened mid-cycle, which `save` refuses to undo.
+    // means a wipe happened mid-cycle, which `check` refuses to undo.
     if (!statePresent(store) && !persist(state, store)) return
 
     if (!state.reconciled) {
       const overwrite = store.get(KEYS.SYNC_OVERWRITE) === JSON.stringify(userId)
       const rows = await fetchRows(userId, null)
       check()
-      if (applyRows(state, rows, store, overwrite ? 'overwrite' : 'merge').length) changed = true
       state.reconciled = true
-      save()
+      apply(rows, overwrite ? 'overwrite' : 'merge')
       store.remove(KEYS.SYNC_OVERWRITE)
     } else if (reason === 'pull') {
       const rows = await fetchRows(userId, state.cursor)
       check()
-      if (applyRows(state, rows, store).length) changed = true
-      save()
+      apply(rows)
     }
 
     for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -565,8 +548,7 @@ async function runCycle(reason: Reason): Promise<void> {
       // Another device wrote these first: take its value, merge, go again.
       const rows = await fetchKeys(userId, conflicts)
       check()
-      if (applyRows(state, rows, store).length) changed = true
-      save()
+      apply(rows)
     }
 
     pending = buildPuts(state, collectLocal(store)).length
@@ -580,7 +562,6 @@ async function runCycle(reason: Reason): Promise<void> {
   } finally {
     busy = false
     notify()
-    if (changed) localChanged()
   }
 }
 
@@ -604,11 +585,6 @@ export function sync(reason: Reason = 'push'): Promise<void> {
     running = null
   })
   return running
-}
-
-/** Push anything that changed locally. Kept for callers of the old API. */
-export function flush(): Promise<void> {
-  return sync('push')
 }
 
 // ─── Restore ─────────────────────────────────────────────────────────────────
@@ -671,19 +647,11 @@ function setUser(user: User | null): Promise<void> {
   return sync('pull')
 }
 
-/** Call once the app has rendered: from then on, pulled changes need a reload. */
-export function markMounted(): void {
-  mounted = true
-}
-
 let started = false
 
 /**
  * Start background sync. Safe to call when cloud backup is not configured.
- *
- * Resolves once the first pull has landed (or after a short wait), so the app
- * can render with this device already up to date instead of reloading moments
- * after it appears.
+ * Resolves once the first cycle is over.
  */
 export function startSync(): Promise<void> {
   if (!supabase || started) return Promise.resolve()
@@ -709,8 +677,6 @@ export function startSync(): Promise<void> {
       // Leaving the app is the moment most likely to be followed by the tab
       // being discarded, so push immediately rather than waiting for the timer.
       void sync('push')
-    } else if (reloadOnVisible) {
-      window.location.reload()
     } else {
       // Back in the app: pick up whatever other devices did meanwhile.
       void sync('pull')
@@ -719,8 +685,5 @@ export function startSync(): Promise<void> {
   window.addEventListener('online', () => void sync('pull'))
 
   notify()
-  return Promise.race([
-    first,
-    new Promise<void>(resolve => window.setTimeout(resolve, STARTUP_WAIT_MS)),
-  ])
+  return first
 }

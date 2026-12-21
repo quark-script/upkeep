@@ -9,6 +9,8 @@ devices.
 - Every value lives under one prefix, `upkeep:` ([`src/lib/storage.ts`](../src/lib/storage.ts)):
   lists such as sessions, medicines and measurements, plus one key per day for food, sleep,
   medicine and skincare ticks. Backup, export and reset find everything by that prefix.
+- Screens read and write through that same file, so a value changed in one place redraws
+  everywhere it's shown, and a save that fails because storage is full is reported.
 - Data migrations ([`src/lib/migrations.ts`](../src/lib/migrations.ts)) run once at startup,
   before anything reads storage. Each records itself in `upkeep:migrations` and keeps a snapshot
   until you delete it in Settings, so an upgrade can be undone.
@@ -35,9 +37,9 @@ Each cycle is pull, merge, push ([`src/lib/sync.ts`](../src/lib/sync.ts)):
   merges and tries again.
 - A new device never pushes before its first full pull, so its empty starter lists can't
   overwrite real data. Deletions are tombstones that keep the last value.
-- Screens read storage when they open, so a pull that changes something reloads the page: at
-  once if the app is on screen, otherwise when you come back to it. Pulls happen at startup, on
-  sign-in and on returning to the app, never in the middle of logging.
+- The app never waits for the network. A pull that changes something rebuilds the open screen in
+  the same tick, so a tap can't save an old copy over the merge; a second tab's changes arrive
+  the same way. Pulls happen at startup, on sign-in and on returning to the app.
 
 ## Sign-in and access
 

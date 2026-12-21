@@ -1,5 +1,5 @@
 import { exerciseById } from './library'
-import { KEYS } from './storage'
+import { KEYS, readJSON } from './storage'
 import type { Session, SetEntry, ExerciseLog, LoadUnit, MeasurementEntry } from './types'
 
 // ─── Units ───────────────────────────────────────────────────────────────────
@@ -21,12 +21,8 @@ export function logUnit(log: ExerciseLog): LoadUnit {
 // The most recent measurement, or null when none has been recorded.
 // Reads storage directly so every call site agrees without prop-drilling.
 function latestMeasurement(): MeasurementEntry | null {
-  try {
-    const ms = JSON.parse(localStorage.getItem(KEYS.MEASUREMENTS) ?? '[]') as MeasurementEntry[]
-    return [...ms].sort((a, b) => a.date.localeCompare(b.date)).at(-1) ?? null
-  } catch {
-    return null
-  }
+  const ms = readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
+  return [...ms].sort((a, b) => a.date.localeCompare(b.date)).at(-1) ?? null
 }
 
 // Latest logged body weight, used to give bodyweight lifts a real load figure.

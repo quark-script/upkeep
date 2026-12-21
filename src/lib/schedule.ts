@@ -1,20 +1,13 @@
 import { subDays } from 'date-fns'
 import { SPLIT } from './data'
-import { KEYS } from './storage'
+import { KEYS, readJSON } from './storage'
 import { dateKey, todayKey, parseKey } from './date'
 import type { DayType, WorkoutType, Session } from './types'
 
 // The planned day type for a date, honouring a manual override if one exists.
 // Single source of truth: Today, Workout and the streak maths all read this.
 export function dayTypeFor(key: string): DayType {
-  try {
-    const raw = localStorage.getItem(KEYS.dayOverride(key))
-    if (raw) {
-      const v = JSON.parse(raw) as DayType | null
-      if (v === 'PUSH' || v === 'PULL' || v === 'LEGS' || v === 'REST') return v
-    }
-  } catch {}
-  return SPLIT[parseKey(key).getDay()]
+  return readJSON<DayType | null>(KEYS.dayOverride(key), null) ?? SPLIT[parseKey(key).getDay()]
 }
 
 // Same, but never returns REST; used when the user opens a workout on a rest
