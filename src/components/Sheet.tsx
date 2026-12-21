@@ -67,6 +67,16 @@ export function Sheet({ title, kicker, onClose, children }: {
   )
 }
 
+/** The scrolling part of a sheet. */
+export function SheetBody({ children }: { children: ReactNode }) {
+  return <div className="overflow-y-auto flex-1 px-5 pb-4 flex flex-col gap-4">{children}</div>
+}
+
+/** The buttons under it, always in view. */
+export function SheetFooter({ children }: { children: ReactNode }) {
+  return <div className="px-5 pt-3 pb-7 md:pb-4 shrink-0 border-t border-[var(--color-divider)] flex gap-2">{children}</div>
+}
+
 // ─── Confirm ─────────────────────────────────────────────────────────────────
 
 export function Confirm({ title, action, cancel = 'Cancel', onConfirm, onClose, children }: {

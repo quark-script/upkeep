@@ -3,7 +3,7 @@ import { Pill as PillIcon, Sparkles, Check, ChevronRight } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { useLogDate } from '../lib/dateContext'
-import { isDue } from '../lib/routines'
+import { isDue, type Ticks } from '../lib/routines'
 import type { Medicine, SkinStep } from '../lib/types'
 import { Card, Divider } from './ui'
 
@@ -21,14 +21,12 @@ export function RoutineSummary({ date }: { date: string }) {
   const { setActiveDate } = useLogDate()
   const [meds] = useLocalStorage<Medicine[]>(KEYS.MEDICINES, [])
   const [skin] = useLocalStorage<SkinStep[]>(KEYS.SKINCARE, [])
-  const [medsDone] = useLocalStorage<Record<string, boolean>>(KEYS.medsDay(date), {})
-  const [skinDone] = useLocalStorage<Record<string, boolean>>(KEYS.skinDay(date), {})
+  const [medsDone] = useLocalStorage<Ticks>(KEYS.medsDay(date), {})
+  const [skinDone] = useLocalStorage<Ticks>(KEYS.skinDay(date), {})
   const [, setSection] = useLocalStorage<string>(KEYS.DAILY_SECTION, 'food')
 
-  const medsDue = meds.filter(
-    m => m.active && isDue(m.schedule, date) && !(m.startedOn && date < m.startedOn),
-  )
-  const skinDue = skin.filter(s => s.active && isDue(s.schedule, date))
+  const medsDue = meds.filter(m => isDue(m, date))
+  const skinDue = skin.filter(s => isDue(s, date))
 
   const lines: Line[] = ([
     { key: 'meds', label: 'Medicines', Icon: PillIcon, done: medsDue.filter(m => medsDone[m.id]).length, total: medsDue.length },

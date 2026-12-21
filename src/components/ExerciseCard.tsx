@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
 import { ArrowUp, Check, LineChart, Minus, Plus, StickyNote, X } from 'lucide-react'
+import { useNumberField } from '../hooks/useNumberField'
 import { stepsFor, unitLabels, type Bump } from '../lib/progression'
 import { formatSet } from '../lib/stats'
-import { signed, toNumber } from '../lib/text'
+import { signed } from '../lib/text'
 import type { Exercise, LiveSet, LoadUnit, SetEntry } from '../lib/types'
 import { Btn, Pill } from './ui'
 
@@ -20,26 +20,15 @@ function NumField({ value, onChange, label, suffix, done }: {
   suffix: string
   done: boolean
 }) {
-  const [raw, setRaw] = useState(String(value))
-
-  useEffect(() => setRaw(String(value)), [value])
+  const field = useNumberField(value, onChange)
 
   return (
     <div className="flex items-baseline gap-1.5 min-w-0">
       <input
-        inputMode="decimal"
+        {...field}
         aria-label={label}
-        value={raw}
-        onChange={e => {
-          setRaw(e.target.value)
-          const n = toNumber(e.target.value)
-          if (n !== null) onChange(n)
-        }}
-        onFocus={e => e.target.select()}
-        // Never leave a blank or half-typed number on show while another one is saved.
-        onBlur={() => setRaw(String(value))}
         // Grows with the value: a fixed width clipped decimals like "72.5".
-        style={{ width: `${Math.max(2.4, raw.length + 0.5)}ch` }}
+        style={{ width: `${Math.max(2.4, field.value.length + 0.5)}ch` }}
         className={`bg-transparent border-none outline-none p-0 m-0 font-mono text-[18px] font-medium tracking-[-0.02em] text-left ${done ? 'text-accent' : 'text-text'}`}
       />
       {suffix && <span className="font-mono text-[10px] text-text-dim tracking-[0.04em]">{suffix}</span>}

@@ -1,14 +1,16 @@
 import { useState } from 'react'
-import { Sun, Moon, Plus, Pencil, Trash2 } from 'lucide-react'
+import { Moon, Sun } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
-import { todayKey } from '../lib/date'
 import { newId } from '../lib/id'
-import { isDue, scheduleLabel } from '../lib/routines'
+import { inOrder, isDue, placeStep, whenLabel, type Ticks } from '../lib/routines'
+import { count } from '../lib/text'
+import { useToast } from '../lib/toast'
+import type { SkinKind, SkinRoutine, SkinStep } from '../lib/types'
+import { Btn, Card, CardHeader, Field, fieldClass, Pill, Tabs } from './ui'
+import { AddRow, RoutineRow } from './RoutineRow'
 import { ScheduleEditor } from './ScheduleEditor'
-import type { SkinStep, SkinRoutine, SkinKind } from '../lib/types'
-import { Card, Btn, Pill, Field, fieldClass } from './ui'
-import { Sheet } from './Sheet'
+import { Sheet, SheetBody, SheetFooter } from './Sheet'
 
 const KINDS: SkinKind[] = ['cleanser', 'active', 'moisturiser', 'sunscreen', 'other']
 
@@ -17,30 +19,32 @@ const ROUTINES: { key: SkinRoutine; label: string; Icon: typeof Sun }[] = [
   { key: 'pm', label: 'Night',   Icon: Moon },
 ]
 
-// ─── Editor sheet ─────────────────────────────────────────────────────────────
+// ─── Editor ───────────────────────────────────────────────────────────────────
 
-function StepEditor({
-  step,
-  onSave,
-  onDelete,
-  onClose,
-}: {
+function StepSheet({ step, steps, onSave, onDelete, onClose }: {
   step: SkinStep
-  onSave: (s: SkinStep) => void
-  onDelete?: () => void
+  /** All that are saved, to tell where this one goes. */
+  steps: SkinStep[]
+  onSave: (step: SkinStep, after: string | undefined) => void
+  onDelete: (step: SkinStep) => void
   onClose: () => void
 }) {
-  const [draft, setDraft] = useState<SkinStep>(step)
-  const set = <K extends keyof SkinStep>(k: K, v: SkinStep[K]) => setDraft(d => ({ ...d, [k]: v }))
+  const [draft, setDraft] = useState(step)
+  const set = (patch: Partial<SkinStep>) => setDraft(d => ({ ...d, ...patch }))
+
+  const saved  = steps.some(s => s.id === step.id)
+  const others = (routine: SkinRoutine) => inOrder(steps.filter(s => s.routine === routine && s.id !== step.id))
+  const [after, setAfter] = useState(() =>
+    others(step.routine).filter(s => !saved || s.order < step.order).at(-1)?.id)
 
   return (
-    <Sheet title={onDelete ? 'Edit step' : 'Add step'} onClose={onClose}>
-      <div className="overflow-y-auto flex-1 px-5 pb-4 flex flex-col gap-4">
+    <Sheet title={saved ? 'Edit step' : 'Add step'} onClose={onClose}>
+      <SheetBody>
         <Field label="Product">
           <input
-            data-autofocus={onDelete ? undefined : true}
+            data-autofocus={!saved || undefined}
             value={draft.label}
-            onChange={e => set('label', e.target.value)}
+            onChange={e => set({ label: e.target.value })}
             placeholder="e.g. Evening serum"
             className={fieldClass}
           />
@@ -50,15 +54,15 @@ function StepEditor({
           <Field label="Brand">
             <input
               value={draft.brand ?? ''}
-              onChange={e => set('brand', e.target.value)}
-              placeholder="Brand (optional)"
+              onChange={e => set({ brand: e.target.value })}
+              placeholder="Optional"
               className={fieldClass}
             />
           </Field>
           <Field label="Type">
             <select
               value={draft.kind ?? 'other'}
-              onChange={e => set('kind', e.target.value as SkinKind)}
+              onChange={e => set({ kind: e.target.value as SkinKind })}
               className={`${fieldClass} capitalize`}
             >
               {KINDS.map(k => <option key={k} value={k}>{k}</option>)}
@@ -66,52 +70,43 @@ function StepEditor({
           </Field>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Routine</label>
-          <div className="grid grid-cols-2 gap-1.5">
-            {ROUTINES.map(r => (
-              <button
-                key={r.key}
-                onClick={() => set('routine', r.key)}
-                className={[
-                  'flex items-center justify-center gap-1.5 py-2.5 rounded-card border font-sans text-[12px] font-semibold uppercase tracking-[0.04em] cursor-pointer transition-colors',
-                  draft.routine === r.key
-                    ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
-                    : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
-                ].join(' ')}
-              >
-                <r.Icon size={13} strokeWidth={1.8} /> {r.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <Tabs
+          options={ROUTINES}
+          value={draft.routine}
+          onChange={routine => { set({ routine }); setAfter(others(routine).at(-1)?.id) }}
+        />
 
-        <ScheduleEditor value={draft.schedule} onChange={s => set('schedule', s)} />
+        {others(draft.routine).length > 0 && (
+          <Field label="Order">
+            <select value={after ?? ''} onChange={e => setAfter(e.target.value || undefined)} className={fieldClass}>
+              <option value="">First</option>
+              {others(draft.routine).map(s => <option key={s.id} value={s.id}>After {s.label}</option>)}
+            </select>
+          </Field>
+        )}
+
+        <ScheduleEditor value={draft.schedule} onChange={schedule => set({ schedule })} />
 
         <Field label="Note">
           <input
             value={draft.note ?? ''}
-            onChange={e => set('note', e.target.value)}
-            placeholder="e.g. wait a minute before the next step"
+            onChange={e => set({ note: e.target.value })}
+            placeholder="e.g. wait a minute first"
             className={fieldClass}
           />
         </Field>
+      </SheetBody>
 
-        {onDelete && (
-          <button
-            onClick={onDelete}
-            className="flex items-center justify-center gap-2 py-3 rounded-card bg-transparent border border-danger/40 text-danger font-sans text-[12px] font-semibold uppercase tracking-[0.06em] cursor-pointer"
-          >
-            <Trash2 size={13} strokeWidth={1.8} /> Delete
-          </button>
-        )}
-      </div>
-
-      <div className="px-5 pt-3 pb-7 shrink-0 border-t border-[var(--color-divider)]">
-        <Btn fullWidth disabled={!draft.label.trim()} onClick={() => onSave({ ...draft, label: draft.label.trim() })}>
+      <SheetFooter>
+        {saved && <Btn variant="secondary" onClick={() => onDelete(step)}>Delete</Btn>}
+        <Btn
+          className="flex-1"
+          disabled={!draft.label.trim()}
+          onClick={() => onSave({ ...draft, label: draft.label.trim() }, after)}
+        >
           Save
         </Btn>
-      </div>
+      </SheetFooter>
     </Sheet>
   )
 }
@@ -119,171 +114,85 @@ function StepEditor({
 // ─── Card ─────────────────────────────────────────────────────────────────────
 
 export function SkincareCard({ date, isToday }: { date: string; isToday: boolean }) {
-  // An empty list is a valid routine for someone who does not track skincare.
+  const toast = useToast()
+  // An empty list is fine: not everyone has a routine.
   const [steps, setSteps] = useLocalStorage<SkinStep[]>(KEYS.SKINCARE, [])
-  const [done, setDone] = useLocalStorage<Record<string, boolean>>(KEYS.skinDay(date), {})
-  const [editing, setEditing] = useState<SkinStep | null>(null)
-  const [adding, setAdding] = useState<SkinRoutine | null>(null)
+  const [done, setDone] = useLocalStorage<Ticks>(KEYS.skinDay(date), {})
+  const [open, setOpen] = useState<SkinStep | null>(null)
 
-  const active = steps.filter(s => s.active)
-  const dueAll = active.filter(s => isDue(s.schedule, date))
-  const doneCount = dueAll.filter(s => done[s.id]).length
+  const due  = steps.filter(s => isDue(s, date))
+  const left = due.filter(s => !done[s.id]).length
 
-  const upsert = (s: SkinStep) => {
-    setSteps(prev => (prev.some(x => x.id === s.id) ? prev.map(x => (x.id === s.id ? s : x)) : [...prev, s]))
-    setEditing(null)
-    setAdding(null)
+  const save = (step: SkinStep, after: string | undefined) => {
+    if (setSteps(prev => placeStep(prev, step, after))) setOpen(null)
   }
 
-  const remove = (id: string) => {
-    setSteps(prev => prev.filter(x => x.id !== id))
-    setEditing(null)
-  }
-
-  const toggleRoutine = (routine: SkinRoutine, on: boolean) => {
-    const ids = active.filter(s => s.routine === routine && isDue(s.schedule, date)).map(s => s.id)
-    setDone(prev => {
-      const next = { ...prev }
-      ids.forEach(id => { next[id] = on })
-      return next
-    })
-  }
-
-  const renderRoutine = (routine: SkinRoutine, label: string, Icon: typeof Sun) => {
-    const mine = active
-      .filter(s => s.routine === routine)
-      .sort((a, b) => a.order - b.order)
-    const due = mine.filter(s => isDue(s.schedule, date))
-    const allDone = due.length > 0 && due.every(s => done[s.id])
-
-    return (
-      <div key={routine}>
-        <div className="px-[18px] py-2.5 bg-panel-inset/40 border-y border-[var(--color-divider)] flex items-center gap-2">
-          <Icon size={13} strokeWidth={1.8} className="text-text-dim shrink-0" />
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.1em] flex-1">{label}</p>
-          {due.length > 0 && (
-            <button
-              onClick={() => toggleRoutine(routine, !allDone)}
-              className="font-mono text-[10px] uppercase tracking-[0.08em] bg-transparent border-none cursor-pointer text-text-faint hover:text-accent transition-colors"
-            >
-              {allDone ? 'Undo all' : 'Mark all'}
-            </button>
-          )}
-        </div>
-
-        {mine.length === 0 && (
-          <p className="font-sans text-[12px] text-text-faint px-[18px] py-4">No steps yet.</p>
-        )}
-
-        {mine.map((s, i) => {
-          const on = !!done[s.id]
-          const scheduledToday = isDue(s.schedule, date)
-          return (
-            <div
-              key={s.id}
-              className={[
-                'w-full flex items-center gap-3 px-[18px] transition-colors',
-                'bg-transparent',
-                i < mine.length - 1 ? 'border-b border-[var(--color-divider)]' : '',
-              ].join(' ')}
-            >
-              <button
-                onClick={() => setDone(prev => ({ ...prev, [s.id]: !prev[s.id] }))}
-                className="flex-1 min-w-0 flex items-center gap-3 py-3 text-left bg-transparent border-none cursor-pointer"
-              >
-                <span className="font-mono text-[11px] text-text-faint w-[14px] shrink-0">{s.order}</span>
-                <span
-                  className={[
-                    'w-[22px] h-[22px] rounded-card flex items-center justify-center shrink-0 transition-colors',
-                    on ? 'bg-accent' : scheduledToday
-                      ? 'bg-transparent border border-[var(--color-panel-border)]'
-                      : 'bg-transparent border border-dashed border-[var(--color-panel-border)]',
-                  ].join(' ')}
-                >
-                  {on && (
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                      <path d="M2 6l3 3 5-5" stroke="#EDEAE3" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  )}
-                </span>
-                <span className="flex-1 min-w-0">
-                  <span className={`font-sans text-[13.5px] font-medium block truncate ${on ? 'text-text-dim line-through decoration-text-faint' : scheduledToday ? 'text-text' : 'text-text-dim'}`}>
-                    {s.label}
-                  </span>
-                  <span className="block font-mono text-[11px] text-text-dim tracking-[0.03em] mt-0.5 truncate">
-                    {s.brand ? `${s.brand} · ` : ''}
-                    {scheduledToday ? (s.note ?? scheduleLabel(s.schedule)) : `Not today · ${scheduleLabel(s.schedule)}`}
-                  </span>
-                </span>
-              </button>
-              <button
-                onClick={() => setEditing(s)}
-                aria-label={`Edit ${s.label}`}
-                className="w-7 h-7 flex items-center justify-center bg-transparent border-none cursor-pointer text-text-faint hover:text-text transition-colors shrink-0"
-              >
-                <Pencil size={13} strokeWidth={1.8} />
-              </button>
-            </div>
-          )
-        })}
-
-        <button
-          onClick={() => setAdding(routine)}
-          className="w-full py-2.5 px-[18px] bg-transparent border-none flex items-center justify-center gap-2 text-text-faint font-sans text-[11px] uppercase tracking-[0.08em] font-medium cursor-pointer hover:text-text-dim transition-colors"
-        >
-          <Plus size={11} strokeWidth={1.8} /> Add {label.toLowerCase()} step
-        </button>
-      </div>
-    )
+  const remove = (step: SkinStep) => {
+    setSteps(prev => prev.filter(s => s.id !== step.id))
+    setOpen(null)
+    toast({ message: `${step.label} deleted`, actionLabel: 'Undo', onAction: () => setSteps(prev => [...prev, step]) })
   }
 
   return (
-    <Card noPad>
-      <div className="px-[18px] pt-[18px] pb-3.5 flex items-center gap-3.5">
-        <div className="w-10 h-10 rounded-card bg-panel-inset border border-[var(--color-panel-border)] flex items-center justify-center shrink-0">
-          <Sun size={18} strokeWidth={1.6} className="text-text" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.12em]">
-            {isToday ? 'Skincare today' : 'Skincare'}
-          </p>
-          <p className="font-serif text-[22px] text-text font-medium tracking-[-0.03em] mt-0.5">
-            {dueAll.length === 0
-              ? 'Nothing scheduled.'
-              : doneCount === dueAll.length ? 'Routine done.' : `${dueAll.length - doneCount} step${dueAll.length - doneCount === 1 ? '' : 's'} left.`}
-          </p>
-        </div>
-        {dueAll.length > 0 && (
-          <Pill color={doneCount === dueAll.length ? 'success' : 'dim'}>{doneCount}/{dueAll.length}</Pill>
-        )}
-      </div>
+    <>
+      <Card noPad className="divide-y divide-[var(--color-divider)]">
+        <CardHeader
+          icon={Sun}
+          label={isToday ? 'Skincare today' : 'Skincare'}
+          title={due.length === 0 ? 'Nothing due.' : left === 0 ? 'Routine done.' : `${count(left, 'step')} left.`}
+        >
+          {due.length > 0 && (
+            <Pill color={left === 0 ? 'success' : 'dim'}>{due.length - left}/{due.length}</Pill>
+          )}
+        </CardHeader>
 
-      {ROUTINES.map(r => renderRoutine(r.key, r.label, r.Icon))}
+        {ROUTINES.map(({ key: routine, label, Icon }) => {
+          const mine    = inOrder(steps.filter(s => s.active && s.routine === routine))
+          const dueNow  = mine.filter(s => isDue(s, date))
+          const allDone = dueNow.every(s => done[s.id])
+          return (
+            <div key={routine} className="divide-y divide-[var(--color-divider)]">
+              <div className="px-[18px] py-2.5 bg-panel-inset/40 flex items-center gap-2">
+                <Icon size={13} strokeWidth={1.8} className="text-text-dim shrink-0" />
+                <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.1em] flex-1">{label}</p>
+                {dueNow.length > 0 && (
+                  <button
+                    onClick={() => setDone(prev => ({ ...prev, ...Object.fromEntries(dueNow.map(s => [s.id, !allDone])) }))}
+                    className="relative after:absolute after:-inset-3 font-mono text-[10px] uppercase tracking-[0.08em] bg-transparent border-none cursor-pointer text-text-faint hover:text-accent transition-colors"
+                  >
+                    {allDone ? 'Undo all' : 'Mark all'}
+                  </button>
+                )}
+              </div>
 
-      {editing && (
-        <StepEditor
-          step={editing}
-          onSave={upsert}
-          onDelete={() => remove(editing.id)}
-          onClose={() => setEditing(null)}
-        />
+              {mine.map((s, i) => (
+                <RoutineRow
+                  key={s.id}
+                  place={i + 1}
+                  name={s.label}
+                  detail={[s.brand, whenLabel(s, date), s.note].filter(Boolean).join(' · ')}
+                  due={dueNow.includes(s)}
+                  ticked={!!done[s.id]}
+                  onTick={() => setDone(prev => ({ ...prev, [s.id]: !prev[s.id] }))}
+                  onEdit={() => setOpen(s)}
+                />
+              ))}
+
+              <AddRow
+                onClick={() => setOpen({
+                  id: newId(), label: '', kind: 'other', routine, order: 0, schedule: { kind: 'daily' }, startedOn: date, active: true,
+                })}
+              >
+                Add {label.toLowerCase()} step
+              </AddRow>
+            </div>
+          )
+        })}
+      </Card>
+
+      {open && (
+        <StepSheet step={open} steps={steps} onSave={save} onDelete={remove} onClose={() => setOpen(null)} />
       )}
-      {adding && (
-        <StepEditor
-          step={{
-            id: newId(),
-            label: '',
-            kind: 'other',
-            routine: adding,
-            order: Math.max(0, ...steps.filter(s => s.routine === adding).map(s => s.order)) + 1,
-            schedule: { kind: 'daily' },
-            startedOn: todayKey(),
-            active: true,
-          }}
-          onSave={upsert}
-          onClose={() => setAdding(null)}
-        />
-      )}
-    </Card>
+    </>
   )
 }

@@ -9,7 +9,7 @@ import { lastDays, parseKey } from '../lib/date'
 import { sessionVolume, exerciseName, logUnit, formatSet, topSet } from '../lib/stats'
 import { dayMacros, targets } from '../lib/nutrition'
 import { sleepDurationH } from '../lib/sleep'
-import { isDue } from '../lib/routines'
+import { dayTally, type Ticks } from '../lib/routines'
 import type { Session, SleepEntry, Medicine, SkinStep } from '../lib/types'
 import { Card, PageTitle, EmptyState, Divider, Btn } from '../components/ui'
 
@@ -67,8 +67,8 @@ export default function History() {
 
   // Routine definitions are read once, not per day: they are the denominator
   // for "2 of 3 taken", and re-reading them 30 times would be pure waste.
-  const medicines = readJSON<Medicine[]>(KEYS.MEDICINES, []).filter(m => m?.active)
-  const skinSteps = readJSON<SkinStep[]>(KEYS.SKINCARE, []).filter(st => st?.active)
+  const medicines = readJSON<Medicine[]>(KEYS.MEDICINES, [])
+  const skinSteps = readJSON<SkinStep[]>(KEYS.SKINCARE, [])
 
   const days: DaySummary[] = []
   for (const key of keys) {
@@ -113,34 +113,12 @@ export default function History() {
     }
 
     // ── meds ──
-    // Counted against what was actually due that day, so a weekly dose does not
-    // read as "1 of 5" on the six days it was never expected.
-    const medChecks = readJSON<Record<string, boolean>>(KEYS.medsDay(key), {})
-    const medsTaken = Object.values(medChecks).filter(Boolean).length
-    if (medsTaken > 0) {
-      const due = medicines.filter(m => isDue(m.schedule, key)).length
-      facts.push({
-        entity: 'meds',
-        icon: Pill,
-        text: due > 0 ? `${medsTaken}/${due}` : `${medsTaken}`,
-        to: '/daily',
-        section: 'meds',
-      })
-    }
+    const meds = dayTally(medicines, readJSON<Ticks>(KEYS.medsDay(key), {}), key)
+    if (meds) facts.push({ entity: 'meds', icon: Pill, text: meds, to: '/daily', section: 'meds' })
 
     // ── skincare ──
-    const skinChecks = readJSON<Record<string, boolean>>(KEYS.skinDay(key), {})
-    const skinDone = Object.values(skinChecks).filter(Boolean).length
-    if (skinDone > 0) {
-      const due = skinSteps.filter(st => isDue(st.schedule, key)).length
-      facts.push({
-        entity: 'skin',
-        icon: Sparkles,
-        text: due > 0 ? `${skinDone}/${due}` : `${skinDone}`,
-        to: '/daily',
-        section: 'skin',
-      })
-    }
+    const skin = dayTally(skinSteps, readJSON<Ticks>(KEYS.skinDay(key), {}), key)
+    if (skin) facts.push({ entity: 'skin', icon: Sparkles, text: skin, to: '/daily', section: 'skin' })
 
     if (facts.length > 0) days.push({ key, session, facts })
   }

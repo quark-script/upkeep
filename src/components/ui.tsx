@@ -32,6 +32,29 @@ export function Card({ children, className = '', accentBorder, warnBorder, noPad
   )
 }
 
+// ─── CardHeader ────────────────────────────────────────────────────────────
+
+/** An icon, a small label and a headline, with room for something on the right. */
+export function CardHeader({ icon: Icon, label, title, children }: {
+  icon: LucideIcon
+  label: string
+  title: React.ReactNode
+  children?: React.ReactNode
+}) {
+  return (
+    <div className="px-[18px] pt-[18px] pb-3.5 flex items-center gap-3.5">
+      <div className="w-10 h-10 rounded-card bg-panel-inset border border-[var(--color-panel-border)] flex items-center justify-center shrink-0">
+        <Icon size={18} strokeWidth={1.6} className="text-text" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.12em]">{label}</p>
+        <p className="font-serif text-[22px] text-text font-medium tracking-[-0.03em] mt-0.5">{title}</p>
+      </div>
+      {children}
+    </div>
+  )
+}
+
 // ─── Pill ──────────────────────────────────────────────────────────────────
 // Matches prototype: outlined/ghost by default, accentSoft fill for accent variant
 

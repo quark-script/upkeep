@@ -9,7 +9,7 @@ import {
 import { useClock, useLogDate } from '../lib/dateContext'
 import { dayBefore, lastDays, parseKey } from '../lib/date'
 import type { Settings, SleepEntry } from '../lib/types'
-import { Card, PageTitle, Divider, Tabs } from '../components/ui'
+import { Card, PageTitle, Divider, Tabs, CardHeader } from '../components/ui'
 import { DateStrip } from '../components/DateStrip'
 import { MedicinesCard } from '../components/Medicines'
 import { SkincareCard } from '../components/Skincare'
@@ -82,18 +82,7 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
 
   return (
     <Card noPad>
-      {/* Header */}
-      <div className="px-[18px] py-4 border-b border-[var(--color-divider)] flex items-center gap-3">
-        <div className="w-10 h-10 rounded-card bg-panel-inset border border-[var(--color-panel-border)] flex items-center justify-center shrink-0">
-          <Moon size={18} strokeWidth={1.6} className="text-text" />
-        </div>
-        <div className="flex-1">
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.12em]">Sleep · this week</p>
-          <p className="font-serif text-[20px] text-text font-medium tracking-[-0.03em] mt-0.5">
-            Avg ·{' '}
-            <span className="font-mono">{avgHours != null ? `${avgHours.toFixed(1)}h` : '–'}</span>
-          </p>
-        </div>
+      <CardHeader icon={Moon} label="Sleep · this week" title={avgHours != null ? `${avgHours.toFixed(1)} h a night` : 'No nights yet.'}>
         <label className="text-right cursor-pointer">
           <span className="block font-mono text-[10px] text-text-dim uppercase tracking-[0.12em]">Target</span>
           <input
@@ -107,10 +96,10 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
             className="bg-transparent border-none outline-none p-0 font-mono text-[16px] text-accent font-semibold"
           />
         </label>
-      </div>
+      </CardHeader>
 
       {/* Averages strip */}
-      <div className="grid grid-cols-3 border-b border-[var(--color-divider)]">
+      <div className="grid grid-cols-3 border-y border-[var(--color-divider)]">
         {SLEEP_STAGES.map((s, i) => {
           const avg = averageTime(week.flatMap(d => d[s.k] ?? []))
           return (

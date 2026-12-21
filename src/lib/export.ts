@@ -90,7 +90,7 @@ export function buildReport() {
       date,
       taken: Object.entries(value).filter(([, v]) => v).map(([id]) => medName.get(id) ?? id),
       missed: meds
-        .filter(m => m.active && isDue(m.schedule, date) && !value[m.id] && !(m.startedOn && date < m.startedOn))
+        .filter(m => isDue(m, date) && !value[m.id])
         .map(m => medName.get(m.id) ?? m.id),
     }))
 
@@ -99,7 +99,7 @@ export function buildReport() {
       date,
       done: Object.entries(value).filter(([, v]) => v).map(([id]) => skinName.get(id) ?? id),
       skipped: skin
-        .filter(s => s.active && isDue(s.schedule, date) && !value[s.id])
+        .filter(s => isDue(s, date) && !value[s.id])
         .map(s => `${skinName.get(s.id) ?? s.id} (${s.routine.toUpperCase()})`),
     }))
 
@@ -345,10 +345,10 @@ export function buildWeeklyDigest(): string {
 
     L.push('## Medicines')
     for (const m of meds) {
-      const a = adherence(m.schedule, checks, m.id, days, m.startedOn)
+      const a = adherence([m], key => checks[key] ?? {}, days, endKey)
       const label = `${m.name}${m.dose ? ` ${m.dose}` : ''}: ${scheduleLabel(m.schedule)}`
-      L.push(a.expected > 0
-        ? `- ${label}: ${a.taken}/${a.expected} taken`
+      L.push(a.due > 0
+        ? `- ${label}: ${a.done}/${a.due} taken`
         : `- ${label}: as needed`)
     }
     L.push('')
@@ -363,21 +363,17 @@ export function buildWeeklyDigest(): string {
     const days: string[] = []
     for (let d = 6; d >= 0; d--) days.push(dateKey(subDays(today, d)))
 
-    const totals = (['am', 'pm'] as const).map(routine => {
-      const mine = skin.filter(s => s.routine === routine)
-      return mine.reduce(
-        (acc, s) => {
-          const a = adherence(s.schedule, checks, s.id, days, s.startedOn)
-          return { taken: acc.taken + a.taken, expected: acc.expected + a.expected, routine }
-        },
-        { taken: 0, expected: 0, routine },
-      )
-    }).filter(t => t.expected > 0)
+    const totals = (['am', 'pm'] as const)
+      .map(routine => ({
+        routine,
+        ...adherence(skin.filter(s => s.routine === routine), key => checks[key] ?? {}, days, endKey),
+      }))
+      .filter(t => t.due > 0)
 
     if (totals.length > 0) {
       L.push('## Skincare')
       totals.forEach(t => {
-        L.push(`- ${t.routine === 'am' ? 'Morning' : 'Night'} routine: ${t.taken}/${t.expected} steps completed`)
+        L.push(`- ${t.routine === 'am' ? 'Morning' : 'Night'} routine: ${t.done}/${t.due} steps completed`)
       })
       L.push('')
     }
