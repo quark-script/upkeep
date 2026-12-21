@@ -228,7 +228,7 @@ export default function Progress() {
           <>
             {/* ── Streak stats + heatmap ── */}
             <Card>
-              <div className="grid grid-cols-3 gap-3 mb-5">
+              <div className="grid grid-cols-[1fr_1fr_auto] gap-3 mb-5">
                 <Stat label="Streak"  value={streak} unit={streak === 1 ? 'DAY' : 'DAYS'} accent />
                 <Stat label="This wk" value={weekTally(sessions, today)} />
                 <Stat label="This mo" value={monthTally(sessions, today)} />
@@ -237,13 +237,13 @@ export default function Progress() {
               <TrainingCalendar weeks={weeks} today={today} />
 
               <Divider className="mt-3.5 mb-3" />
-              <div className="flex gap-4 font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]">
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]">
                 {[
                   { state: 'trained', text: `Trained · ${days('trained')}` },
                   { state: 'missed',  text: `Missed · ${days('missed')}` },
                   { state: 'rest',    text: 'Rest' },
                 ].map(({ state, text }) => (
-                  <span key={state} className="flex items-center gap-1.5">
+                  <span key={state} className="flex items-center gap-1.5 whitespace-nowrap">
                     <span className={`w-2 h-2 rounded-[2px] ${DAY_COLORS[state as DayState]}`} />
                     {text}
                   </span>

@@ -18,7 +18,7 @@ export function BottomBar() {
     <nav className="md:hidden fixed bottom-[max(18px,env(safe-area-inset-bottom))] left-3 right-3 z-40">
       <div
         className="bg-panel border border-[var(--color-panel-border)] rounded-pill
-                   flex items-center justify-around px-1.5 py-1.5 shadow-card"
+                   flex px-1.5 py-1.5 shadow-card"
       >
         {TABS.map(({ to, label, Icon }) => (
           <NavLink
@@ -26,7 +26,7 @@ export function BottomBar() {
             to={to}
             className={({ isActive }) =>
               [
-                'flex flex-col items-center gap-0.5 px-2.5 py-2 rounded-pill transition-colors',
+                'flex-auto flex flex-col items-center gap-0.5 py-2 rounded-pill transition-colors',
                 isActive ? 'bg-accent text-accent-text' : 'text-text-dim',
               ].join(' ')
             }
