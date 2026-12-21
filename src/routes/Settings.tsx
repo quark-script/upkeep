@@ -425,7 +425,7 @@ export default function Settings() {
 
       {pending && (
         <Sheet kicker={pending.name} title="Restore backup" onClose={() => setPending(null)}>
-          <div className="px-5 pb-7 flex flex-col gap-2.5">
+          <div className="px-5 pb-4 flex flex-col gap-2.5">
             <button
               onClick={() => handleRestore('merge')}
               className="w-full text-left px-4 py-3.5 rounded-card bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer"

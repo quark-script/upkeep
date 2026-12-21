@@ -58,7 +58,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={show}>
       {children}
       {toast && (
-        <div className="fixed left-0 right-0 bottom-[92px] md:bottom-6 z-[60] flex justify-center px-4 pointer-events-none">
+        <div className="fixed left-0 right-0 bottom-[calc(74px+max(18px,env(safe-area-inset-bottom)))] md:bottom-6 z-[60] flex justify-center px-4 pointer-events-none">
           <div
             role="status"
             className="pointer-events-auto max-w-[420px] w-full bg-panel border border-[var(--color-panel-border)] rounded-card shadow-card flex items-center gap-3 pl-4 pr-2 py-2.5"

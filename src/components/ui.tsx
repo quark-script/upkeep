@@ -174,7 +174,7 @@ export const fieldClass =
 /** The label wraps its field, so tapping one focuses the other. */
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex flex-col gap-1.5 min-w-0">
+    <label className="flex flex-col justify-end gap-1.5 min-w-0">
       <span className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">{label}</span>
       {children}
     </label>

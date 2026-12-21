@@ -32,7 +32,7 @@ export default function App() {
   return (
     <LogDateProvider>
       <ToastProvider>
-        <div className="flex h-full overflow-hidden bg-vault text-text">
+        <div className="flex h-full overflow-hidden bg-vault text-text pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
           <Sidebar />
 
           <main className="flex-1 overflow-y-auto pb-36 md:pb-0">

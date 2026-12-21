@@ -45,7 +45,7 @@ export function Sheet({ title, kicker, onClose, children }: {
   const id = useId()
   return (
     <Dialog labelledBy={id} onClose={onClose} className="items-end md:items-center">
-      <div className="relative w-full max-w-md max-h-[86dvh] flex flex-col bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card">
+      <div className="relative w-full max-w-md max-h-[86dvh] flex flex-col bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card pb-[max(12px,env(safe-area-inset-bottom))] md:pb-0">
         <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3 shrink-0">
           <div className="min-w-0">
             {kicker && (
@@ -74,7 +74,7 @@ export function SheetBody({ children }: { children: ReactNode }) {
 
 /** The buttons under it, always in view. */
 export function SheetFooter({ children }: { children: ReactNode }) {
-  return <div className="px-5 pt-3 pb-7 md:pb-4 shrink-0 border-t border-[var(--color-divider)] flex gap-2">{children}</div>
+  return <div className="px-5 pt-3 pb-4 shrink-0 border-t border-[var(--color-divider)] flex gap-2">{children}</div>
 }
 
 // ─── Confirm ─────────────────────────────────────────────────────────────────

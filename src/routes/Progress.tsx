@@ -16,7 +16,7 @@ import type { Session, MeasurementEntry } from '../lib/types'
 import {
   Card, Stat, SectionLabel, PageTitle, Btn, Pill, Divider, EmptyState, Field, fieldClass, Sparkline, Tabs,
 } from '../components/ui'
-import { Sheet } from '../components/Sheet'
+import { Sheet, SheetBody, SheetFooter } from '../components/Sheet'
 import { MeasureFields } from '../components/MeasureFields'
 import { BodyStory, StrengthSection, MuscleBalance, NutritionSection } from '../components/Insights'
 
@@ -161,8 +161,7 @@ function MeasureSheet({ ms, onSave, onDelete, onClose }: {
 
   return (
     <Sheet title="Log measurements" onClose={onClose}>
-      <Divider />
-      <div className="overflow-y-auto flex-1 px-5 py-4 flex flex-col gap-5">
+      <SheetBody>
         <Field label="Date">
           <input type="date" value={date} max={today} onChange={e => setDate(e.target.value)} className={fieldClass} />
         </Field>
@@ -171,9 +170,8 @@ function MeasureSheet({ ms, onSave, onDelete, onClose }: {
         <p className="font-sans text-[12px] text-text-dim leading-[17px]">
           Leave blank what you didn't measure.
         </p>
-      </div>
-      <Divider />
-      <div className="px-5 pt-4 pb-8 md:py-4 shrink-0 flex gap-2">
+      </SheetBody>
+      <SheetFooter>
         {saved && <Btn variant="secondary" onClick={() => onDelete(saved)}>Delete</Btn>}
         <Btn
           className="flex-1"
@@ -182,7 +180,7 @@ function MeasureSheet({ ms, onSave, onDelete, onClose }: {
         >
           Save measurements
         </Btn>
-      </div>
+      </SheetFooter>
     </Sheet>
   )
 }

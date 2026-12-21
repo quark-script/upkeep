@@ -113,8 +113,8 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-[100] bg-vault flex flex-col">
-      <div className="flex-1 max-w-[480px] mx-auto w-full px-6 pt-16 pb-10 flex flex-col">
+    <div className="h-full overflow-y-auto bg-vault text-text">
+      <div className="min-h-full max-w-[480px] mx-auto px-6 pt-16 pb-10 flex flex-col">
         {/* Logo */}
         <div className="flex items-center gap-3 mb-12">
           <div className="w-9 h-9 rounded-[10px] bg-accent flex items-center justify-center shrink-0">

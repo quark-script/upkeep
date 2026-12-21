@@ -23,7 +23,7 @@ export function WorkoutSummary({ session, onDone }: { session: Session; onDone: 
   const Hero = records.length > 0 ? Trophy : Flame
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-vault overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-vault overflow-y-auto">
       <div className="max-w-[720px] mx-auto w-full px-4 md:px-8 pt-12 pb-10 flex flex-col gap-6 min-h-full">
         <div className="flex flex-col items-center text-center pt-4">
           <div className="w-16 h-16 rounded-[18px] bg-accent flex items-center justify-center mb-5 shadow-card">

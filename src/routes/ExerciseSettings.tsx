@@ -215,7 +215,7 @@ function ExerciseEditor({ ex, onClose, onChange }: {
 
   return (
     <Sheet title={ex.name} onClose={onClose}>
-      <div className="overflow-y-auto px-5 pb-7 divide-y divide-[var(--color-divider)]">
+      <div className="overflow-y-auto px-5 pb-4 divide-y divide-[var(--color-divider)]">
         {ex.custom && (
           <Field label="Name" hint="History follows the lift, not its name.">
             <input

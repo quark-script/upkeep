@@ -334,7 +334,7 @@ export default function Today() {
       {/* ── Day override modal ── */}
       {showChange && (
         <Sheet title="Change today's session" onClose={() => setShowChange(false)}>
-          <div className="px-5 pb-7 flex flex-col gap-2">
+          <div className="px-5 pb-4 flex flex-col gap-2">
             {(['PUSH', 'PULL', 'LEGS', 'REST'] as const).map(type => (
               <button
                 key={type}

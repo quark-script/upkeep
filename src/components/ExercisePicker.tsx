@@ -38,7 +38,7 @@ export function ExercisePicker({ type, present, title = 'Add exercise', onPick, 
       {addingCustom ? (
         <form
           onSubmit={e => { e.preventDefault(); handleAddCustom() }}
-          className="px-5 pb-7 flex flex-col gap-3"
+          className="px-5 pb-4 flex flex-col gap-3"
         >
           <Field label="Custom exercise name">
             <input
@@ -88,7 +88,7 @@ export function ExercisePicker({ type, present, title = 'Add exercise', onPick, 
 
           <button
             onClick={() => { setAddingCustom(true); setNewExName(query) }}
-            className="flex items-center justify-center gap-2 px-5 pt-4 pb-7 border-t border-[var(--color-divider)] bg-transparent border-x-0 border-b-0 font-sans text-[12px] text-text-dim uppercase tracking-[0.06em] font-medium cursor-pointer"
+            className="flex items-center justify-center gap-2 px-5 py-4 border-t border-[var(--color-divider)] bg-transparent border-x-0 border-b-0 font-sans text-[12px] text-text-dim uppercase tracking-[0.06em] font-medium cursor-pointer"
           >
             <Plus size={13} strokeWidth={1.8} /> Custom exercise
           </button>
