@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Moon, AlertTriangle, ArrowRight, Dumbbell, History as HistoryIcon, Settings as SettingsIcon, ChevronRight } from 'lucide-react'
 import { format, startOfWeek, eachDayOfInterval, endOfWeek } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
+import { useOpenDay } from '../hooks/useOpenDay'
 import { KEYS } from '../lib/storage'
 import { dateKey, dayBefore, parseKey } from '../lib/date'
 import { doneSets, unfinishedDraft } from '../lib/draft'
@@ -13,7 +14,7 @@ import { readings } from '../lib/measurements'
 import { targets } from '../lib/nutrition'
 import { calcStreak, dayTypeFor, weekTally } from '../lib/schedule'
 import { stalledLift } from '../lib/progression'
-import { finished, formatSet, sessionMinutes, sessionVolume } from '../lib/stats'
+import { finished, formatSet, formatVolume, sessionMinutes } from '../lib/stats'
 import { startWorkout } from '../lib/workout'
 import { bedtimeStatus, DEFAULT_BEDTIME, formatTime, sleepDurationH } from '../lib/sleep'
 import { count } from '../lib/text'
@@ -35,7 +36,6 @@ function greeting() {
   return 'Good evening'
 }
 
-const volume = (s: Session) => `${Math.round(sessionVolume(s)).toLocaleString()} kg`
 
 const heroSecondary =
   'px-[18px] py-3.5 bg-transparent text-text-dim font-sans text-[12px] font-medium uppercase tracking-[0.04em] border-none cursor-pointer'
@@ -51,9 +51,9 @@ export default function Today() {
   const [measurements] = useLocalStorage<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
   const [profile]      = useLocalStorage<Profile | null>(KEYS.PROFILE, null)
   const [showChange, setShowChange] = useState(false)
-  const [, setDailySection] = useLocalStorage<string>(KEYS.DAILY_SECTION, 'food')
   const hello = useClock(greeting)
-  const { today: todayStr, setActiveDate } = useLogDate()
+  const { today: todayStr } = useLogDate()
+  const openDay = useOpenDay()
   const today = parseKey(todayStr)
 
   const [draft]         = useLocalStorage<StoredDraft | null>(KEYS.workoutDraft(todayStr), null)
@@ -71,7 +71,7 @@ export default function Today() {
   const dayType   = underway?.type ?? done?.type ?? planned
   const unfinished = unfinishedDraft(todayStr)
 
-  const openWorkout = (date: string) => { setActiveDate(date); navigate('/workout') }
+  const openWorkout = (date: string) => openDay(date, 'workout')
   const start = (type: WorkoutType) => { if (startWorkout(todayStr, type, sessions)) openWorkout(todayStr) }
 
   const bodyWeight = readings(measurements, 'weight').at(-1)
@@ -155,7 +155,7 @@ export default function Today() {
             </h2>
             <p className="font-sans text-[13px] text-text-dim mt-1.5">
               {underway ? `Under way · ${count(doneSets(underway), 'set')} logged`
-                : done ? ['Done', sessionMinutes(done) && `${sessionMinutes(done)} min`, volume(done)].filter(Boolean).join(' · ')
+                : done ? ['Done', sessionMinutes(done) && `${sessionMinutes(done)} min`, formatVolume(done)].filter(Boolean).join(' · ')
                 : dayType === 'REST' ? 'Walk, hydrate, recover.'
                 : `${DAY_MUSCLES[dayType]} · ${count(planFor(dayType).length, 'lift')}`}
             </p>
@@ -269,7 +269,7 @@ export default function Today() {
       {/* ── Last night's sleep ── */}
       <Card
         className="flex items-center gap-3.5"
-        onClick={() => { setActiveDate(dayBefore(todayStr)); setDailySection('sleep'); navigate('/daily') }}
+        onClick={() => openDay(dayBefore(todayStr), 'sleep')}
       >
         <div className="w-10 h-10 rounded-card bg-panel-inset border border-[var(--color-panel-border)] flex items-center justify-center shrink-0">
           <Moon size={18} strokeWidth={1.6} className="text-text-dim" />
@@ -324,7 +324,7 @@ export default function Today() {
                       <span className="text-text-dim font-normal">· {format(parseKey(s.date), 'EEE d MMM')}</span>
                     </p>
                     <p className="font-mono text-[11px] text-text-dim mt-0.5 tracking-[0.03em]">
-                      {volume(s).toUpperCase()} VOL{dur ? ` · ${dur} MIN` : ''}
+                      {formatVolume(s).toUpperCase()} VOL{dur ? ` · ${dur} MIN` : ''}
                     </p>
                   </div>
                 </div>

@@ -1,8 +1,7 @@
-import { useNavigate } from 'react-router-dom'
 import { Pill as PillIcon, Sparkles, Check, ChevronRight } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
+import { useOpenDay } from '../hooks/useOpenDay'
 import { KEYS } from '../lib/storage'
-import { useLogDate } from '../lib/dateContext'
 import { isDue, type Ticks } from '../lib/routines'
 import type { Medicine, SkinStep } from '../lib/types'
 import { Card, Divider } from './ui'
@@ -17,13 +16,11 @@ interface Line {
 
 // Today's non-training obligations at a glance, the things easiest to forget.
 export function RoutineSummary({ date }: { date: string }) {
-  const navigate = useNavigate()
-  const { setActiveDate } = useLogDate()
+  const openDay = useOpenDay()
   const [meds] = useLocalStorage<Medicine[]>(KEYS.MEDICINES, [])
   const [skin] = useLocalStorage<SkinStep[]>(KEYS.SKINCARE, [])
   const [medsDone] = useLocalStorage<Ticks>(KEYS.medsDay(date), {})
   const [skinDone] = useLocalStorage<Ticks>(KEYS.skinDay(date), {})
-  const [, setSection] = useLocalStorage<string>(KEYS.DAILY_SECTION, 'food')
 
   const medsDue = meds.filter(m => isDue(m, date))
   const skinDue = skin.filter(s => isDue(s, date))
@@ -35,12 +32,6 @@ export function RoutineSummary({ date }: { date: string }) {
 
   if (lines.length === 0) return null
 
-  const open = (key: Line['key']) => {
-    setActiveDate(date)
-    setSection(key)
-    navigate('/daily')
-  }
-
   return (
     <Card noPad>
       {lines.map((l, i) => {
@@ -49,7 +40,7 @@ export function RoutineSummary({ date }: { date: string }) {
           <div key={l.key}>
             {i > 0 && <Divider />}
             <button
-              onClick={() => open(l.key)}
+              onClick={() => openDay(date, l.key)}
               className="w-full flex items-center gap-3.5 px-4 py-3.5 text-left bg-transparent border-none cursor-pointer"
             >
               <span

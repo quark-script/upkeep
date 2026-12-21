@@ -8,7 +8,7 @@ import {
 } from '../lib/sleep'
 import { useClock, useLogDate } from '../lib/dateContext'
 import { dayBefore, lastDays, parseKey } from '../lib/date'
-import type { Settings, SleepEntry } from '../lib/types'
+import type { DayPart, Settings, SleepEntry } from '../lib/types'
 import { Card, PageTitle, Divider, Tabs, CardHeader } from '../components/ui'
 import { DateStrip } from '../components/DateStrip'
 import { MedicinesCard } from '../components/Medicines'
@@ -338,7 +338,7 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
-type Section = 'food' | 'sleep' | 'meds' | 'skin'
+type Section = Exclude<DayPart, 'workout'>
 
 const SECTIONS: { key: Section; label: string }[] = [
   { key: 'food',  label: 'Food' },

@@ -1,6 +1,9 @@
 export type WorkoutType = 'PUSH' | 'PULL' | 'LEGS'
 export type DayType = WorkoutType | 'REST'
 
+/** What can be logged for a day. */
+export type DayPart = 'workout' | 'food' | 'sleep' | 'meds' | 'skin'
+
 // How a lift is loaded and counted:
 //  · kg         → `weight` is the bar/stack load in kg, `reps` is repetitions
 //  · bodyweight → `weight` is *added* kg (0 = pure bodyweight), `reps` is repetitions

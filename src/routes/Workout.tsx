@@ -9,7 +9,7 @@ import { useLogDate } from '../lib/dateContext'
 import { parseKey } from '../lib/date'
 import { doneSets, readDraft } from '../lib/draft'
 import { workoutTypeFor } from '../lib/schedule'
-import { finished, prEvents, sessionVolume } from '../lib/stats'
+import { finished, formatVolume, prEvents } from '../lib/stats'
 import {
   planFor, planIdsFor, setPlan, countSkips, resetSkipStreak, dropFromPlan, swapInPlan,
 } from '../lib/library'
@@ -199,7 +199,7 @@ function WorkoutEditor({ w, changed, sessions, change, onSave, onDiscard, onDele
 
   const done = doneSets(w)
   const total = w.exercises.reduce((n, ex) => n + (w.log[ex.id]?.length ?? 0), 0)
-  const volume = `${Math.round(sessionVolume(result)).toLocaleString()} kg`
+  const volume = formatVolume(result)
 
   const setSets = (id: string, sets: LiveSet[]) => {
     const next = nextLift(w, id)

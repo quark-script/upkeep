@@ -2,7 +2,7 @@ import { format } from 'date-fns'
 import { KEYS, DAY_PREFIXES, readJSON } from './storage'
 import { lastDays, parseKey, todayKey } from './date'
 import {
-  sessionVolume, sessionMinutes, exerciseName, logUnit, formatSet, formatScore, topSet, prEvents,
+  sessionVolume, sessionMinutes, exerciseName, logUnit, formatSet, formatScore, formatVolume, topSet, prEvents,
   latestBodyWeightKg,
 } from './stats'
 import { byDate, reading, TAPE_KEYS, type MeasureKey } from './measurements'
@@ -262,7 +262,7 @@ export function buildWeeklyDigest(today = todayKey()): string {
   if (sessions.length === 0) L.push('_No workouts logged this week._')
   for (const s of sessions) {
     const dur = sessionMinutes(s)
-    L.push(`- **${format(parseKey(s.date), 'EEE MMM d')} · ${s.type}**: ${Math.round(sessionVolume(s)).toLocaleString()} kg${dur ? `, ${dur} min` : ''}`)
+    L.push(`- **${format(parseKey(s.date), 'EEE MMM d')} · ${s.type}**: ${formatVolume(s)}${dur ? `, ${dur} min` : ''}`)
     if (s.note) L.push(`  - note: ${s.note}`)
     for (const ex of s.exercises) {
       const done = ex.sets.filter(st => st.done)

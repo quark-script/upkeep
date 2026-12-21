@@ -70,6 +70,11 @@ export function sessionVolume(s: Session, bodyWeightKg = latestBodyWeightKg()): 
   )
 }
 
+/** "4,620 kg" */
+export function formatVolume(s: Session): string {
+  return `${Math.round(sessionVolume(s)).toLocaleString()} kg`
+}
+
 // ─── Strength ────────────────────────────────────────────────────────────────
 
 // Epley estimated 1-rep max. Timed holds have no meaningful 1RM.

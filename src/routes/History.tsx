@@ -1,143 +1,134 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useMemo, useState } from 'react'
 import { format } from 'date-fns'
-import { Dumbbell, Moon, CheckSquare, ChevronRight, ArrowRight, StickyNote, Pill, Sparkles } from 'lucide-react'
-import { useLocalStorage } from '../hooks/useLocalStorage'
-import { KEYS, readJSON, writeJSON } from '../lib/storage'
+import { Apple, ArrowRight, ChevronRight, Dumbbell, Moon, Pill, Sparkles, StickyNote, type LucideIcon } from 'lucide-react'
+import { useOpenDay } from '../hooks/useOpenDay'
+import { parseKey } from '../lib/date'
 import { useLogDate } from '../lib/dateContext'
-import { lastDays, parseKey } from '../lib/date'
-import { sessionVolume, exerciseName, logUnit, formatSet, topSet } from '../lib/stats'
-import { dayMacros, targets } from '../lib/nutrition'
-import { sleepDurationH } from '../lib/sleep'
-import { dayTally, type Ticks } from '../lib/routines'
-import type { Session, SleepEntry, Medicine, SkinStep } from '../lib/types'
-import { Card, PageTitle, EmptyState, Divider, Btn } from '../components/ui'
+import { loggedDays, type LoggedDay } from '../lib/history'
+import { exerciseName, formatSet, logUnit, topSet } from '../lib/stats'
+import type { DayPart, Session } from '../lib/types'
+import { Btn, Card, EmptyState, PageTitle, SectionLabel } from '../components/ui'
 
-const WINDOW_STEP = 30
+const PAGE = 30
 
-/**
- * One logged entity on one day. A day row is built only from the entities that
- * actually have data, so nothing is ever asserted about an entity you did not
- * touch: logging dinner must not make the day claim anything about training.
- */
-interface Fact {
-  entity: 'workout' | 'diet' | 'sleep' | 'meds' | 'skin'
-  icon: typeof Dumbbell
-  text: string
-  /** Where tapping this fact goes to edit it. */
-  to: string
-  /** Sub-tab to open when `to` is /daily. */
-  section?: 'food' | 'sleep' | 'meds' | 'skin'
+/** The five things Upkeep tracks, always in this order. None of them ranks above another. */
+const PARTS: Record<DayPart, { label: string; Icon: LucideIcon }> = {
+  workout: { label: 'Workout',  Icon: Dumbbell },
+  food:    { label: 'Food',     Icon: Apple },
+  sleep:   { label: 'Sleep',    Icon: Moon },
+  meds:    { label: 'Meds',     Icon: Pill },
+  skin:    { label: 'Skincare', Icon: Sparkles },
 }
 
-interface DaySummary {
-  key: string
-  session: Session | null
-  facts: Fact[]
+// ─── Day ──────────────────────────────────────────────────────────────────────
+
+/** What was lifted, readable without going into the workout. */
+function WorkoutDetail({ session }: { session: Session }) {
+  return (
+    <div className="rounded-card bg-panel-inset border border-[var(--color-panel-border)] px-3.5 py-3 flex flex-col gap-2">
+      {session.note && (
+        <p className="font-sans text-[12px] text-text-dim leading-[17px] flex gap-1.5 items-start">
+          <StickyNote size={12} strokeWidth={1.7} className="text-text-faint shrink-0 mt-0.5" />
+          {session.note}
+        </p>
+      )}
+      {session.exercises.map(ex => {
+        const top = topSet(ex)
+        return top && (
+          <div key={ex.exerciseId} className="flex items-baseline justify-between gap-3">
+            <span className="font-sans text-[12.5px] text-text truncate">{exerciseName(ex)}</span>
+            <span className="font-mono text-[11px] text-text-dim tracking-[0.02em] shrink-0">
+              {ex.sets.filter(s => s.done).length}× {formatSet(top, logUnit(ex))}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
-/**
- * The five things Upkeep tracks, in a fixed order. They are peers: no entity is
- * the headline and none is a sub-field of another, which is what keeps a day
- * with only skincare on it as legitimate as a day with a workout.
- */
-const ENTITIES = [
-  { key: 'workout', label: 'Workout',  icon: Dumbbell,    to: '/workout', section: undefined as string | undefined },
-  { key: 'diet',    label: 'Food',     icon: CheckSquare, to: '/daily',   section: 'food' },
-  { key: 'sleep',   label: 'Sleep',    icon: Moon,        to: '/daily',   section: 'sleep' },
-  { key: 'meds',    label: 'Meds',     icon: Pill,        to: '/daily',   section: 'meds' },
-  { key: 'skin',    label: 'Skincare', icon: Sparkles,    to: '/daily',   section: 'skin' },
-] as const
+function DayRow({ day, isToday, open, onToggle }: {
+  day: LoggedDay
+  isToday: boolean
+  open: boolean
+  onToggle: () => void
+}) {
+  const openDay = useOpenDay()
+  const date = parseKey(day.date)
+  return (
+    <div>
+      <button
+        onClick={onToggle}
+        aria-expanded={open}
+        className="w-full flex items-center gap-3 px-4 py-3.5 text-left bg-transparent border-none cursor-pointer"
+      >
+        <div className="w-11 shrink-0 text-center font-mono">
+          <p className={`text-[11px] uppercase tracking-[0.06em] ${isToday ? 'text-accent font-semibold' : 'text-text-dim'}`}>
+            {format(date, 'EEE')}
+          </p>
+          <p className="text-[18px] text-text font-medium tracking-[-0.02em] leading-tight">{format(date, 'd')}</p>
+        </div>
+        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          {day.facts.map(({ part, text }, i) => {
+            const { Icon, label } = PARTS[part]
+            return (
+              <span
+                key={i}
+                className={`flex items-center gap-1 font-mono text-[11px] tracking-[0.02em] ${part === 'workout' ? 'text-text font-medium' : 'text-text-dim'}`}
+              >
+                <Icon size={11} strokeWidth={1.8} aria-label={label} className="text-text-faint shrink-0" />
+                {text}
+              </span>
+            )
+          })}
+        </div>
+        <ChevronRight
+          size={16} strokeWidth={1.8}
+          className={`text-text-faint shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}
+        />
+      </button>
+
+      {open && (
+        <div className="px-4 pb-4 pt-1 flex flex-col gap-2">
+          {day.workouts.map(s => <WorkoutDetail key={s.id} session={s} />)}
+          {/* Every part, logged or not: a way in, not a claim that something is missing. */}
+          <div className="grid grid-cols-2 gap-2">
+            {(Object.keys(PARTS) as DayPart[]).map(part => {
+              const { Icon, label } = PARTS[part]
+              return (
+                <button
+                  key={part}
+                  onClick={() => openDay(day.date, part)}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded-card bg-panel-inset border border-[var(--color-panel-border)] font-sans text-[12.5px] text-text font-medium cursor-pointer"
+                >
+                  <Icon size={14} strokeWidth={1.7} className="text-text-dim shrink-0" />
+                  <span className="flex-1 text-left">{label}</span>
+                  <ArrowRight size={13} strokeWidth={1.8} className="text-text-faint shrink-0" />
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Screen ───────────────────────────────────────────────────────────────────
 
 export default function History() {
-  const navigate = useNavigate()
-  const { today, setActiveDate } = useLogDate()
-  const [sessions] = useLocalStorage<Session[]>(KEYS.SESSIONS, [])
-  const [openKey, setOpenKey] = useState<string | null>(null)
-  const [windowDays, setWindowDays] = useState(WINDOW_STEP)
+  const { today } = useLogDate()
+  const [limit, setLimit] = useState(PAGE)
+  const [open, setOpen] = useState<string | null>(null)
 
-  const proteinTarget = targets()?.protein ?? 0
-  const keys = lastDays(today, windowDays)
-
-  // Is there anything older than the current window still worth loading?
-  const oldestSession = sessions.reduce<string | null>(
-    (min, s) => (min == null || s.date < min ? s.date : min), null,
-  )
-  const hasOlder = oldestSession != null && oldestSession < keys.at(-1)!
-
-  // Routine definitions are read once, not per day: they are the denominator
-  // for "2 of 3 taken", and re-reading them 30 times would be pure waste.
-  const medicines = readJSON<Medicine[]>(KEYS.MEDICINES, [])
-  const skinSteps = readJSON<SkinStep[]>(KEYS.SKINCARE, [])
-
-  const days: DaySummary[] = []
-  for (const key of keys) {
-    const facts: Fact[] = []
-
-    // ── workout ──
-    const session = sessions.find(s => s.date === key && s.finishedAt !== null) ?? null
-    if (session) {
-      facts.push({
-        entity: 'workout',
-        icon: Dumbbell,
-        text: `${session.type} · ${Math.round(sessionVolume(session)).toLocaleString()} kg`,
-        to: '/workout',
-      })
-    }
-
-    // ── diet ──
-    const { protein: proteinG, kcal } = dayMacros(key)
-    if (kcal > 0 || proteinG > 0) {
-      facts.push({
-        entity: 'diet',
-        icon: CheckSquare,
-        text: `${Math.round(kcal)} kcal · ${Math.round(proteinG)}g P${
-          proteinTarget > 0 && proteinG >= proteinTarget ? ' ✓' : ''
-        }`,
-        to: '/daily',
-        section: 'food',
-      })
-    }
-
-    // ── sleep ──
-    const sleep = readJSON<SleepEntry>(KEYS.sleepDay(key), {})
-    const sleepHours = sleepDurationH(sleep)
-    if (sleepHours != null || sleep.phone != null || sleep.bed != null || sleep.quality != null) {
-      facts.push({
-        entity: 'sleep',
-        icon: Moon,
-        text: sleepHours != null ? `${sleepHours.toFixed(1)}h` : 'logged',
-        to: '/daily',
-        section: 'sleep',
-      })
-    }
-
-    // ── meds ──
-    const meds = dayTally(medicines, readJSON<Ticks>(KEYS.medsDay(key), {}), key)
-    if (meds) facts.push({ entity: 'meds', icon: Pill, text: meds, to: '/daily', section: 'meds' })
-
-    // ── skincare ──
-    const skin = dayTally(skinSteps, readJSON<Ticks>(KEYS.skinDay(key), {}), key)
-    if (skin) facts.push({ entity: 'skin', icon: Sparkles, text: skin, to: '/daily', section: 'skin' })
-
-    if (facts.length > 0) days.push({ key, session, facts })
-  }
-
-  // Daily remembers its last sub-tab in storage, so writing the section before
-  // navigating is what makes "meds on the 12th" land on meds and not on food.
-  const goEdit = (key: string, to: string, section?: string) => {
-    setActiveDate(key)
-    if (section) {
-      writeJSON(KEYS.DAILY_SECTION, section)
-    }
-    navigate(to)
-  }
+  const { days, more } = useMemo(() => loggedDays(limit), [limit])
+  const months = [...new Set(days.map(d => d.date.slice(0, 7)))]
 
   return (
     <div className="pt-6 pb-8 flex flex-col gap-5">
-      <PageTitle kicker={`Last ${windowDays} days`} title="History." />
+      <PageTitle kicker="Every day you logged" title="History." />
 
-      {days.length === 0 ? (
+      {days.length === 0 && (
         <Card>
           <EmptyState
             icon={Dumbbell}
@@ -145,107 +136,27 @@ export default function History() {
             sub="Workouts, food, sleep, meds and skincare you log will show up here, newest first."
           />
         </Card>
-      ) : (
-        <Card noPad>
-          {days.map((d, i) => {
-            const date = parseKey(d.key)
-            const isToday = d.key === today
-            const open = openKey === d.key
-            return (
-              <div key={d.key}>
-                {i > 0 && <Divider />}
-                <button
-                  onClick={() => setOpenKey(open ? null : d.key)}
-                  className="w-full flex items-center gap-3 px-4 py-3.5 text-left bg-transparent border-none cursor-pointer"
-                >
-                  <div className="w-11 shrink-0 text-center">
-                    <p className={`font-mono text-[11px] uppercase tracking-[0.06em] ${isToday ? 'text-accent font-semibold' : 'text-text-dim'}`}>
-                      {format(date, 'EEE')}
-                    </p>
-                    <p className="font-mono text-[18px] text-text font-medium tracking-[-0.02em] leading-tight">
-                      {format(date, 'd')}
-                    </p>
-                  </div>
-                  {/* One chip per entity that has data. An entity you did not log
-                      contributes nothing: no chip, no dash, no "none". */}
-                  <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                    {d.facts.map(f => (
-                      <span
-                        key={f.entity}
-                        className={`flex items-center gap-1 font-mono text-[11px] tracking-[0.02em] ${
-                          f.entity === 'workout' ? 'text-text font-medium' : 'text-text-dim'
-                        }`}
-                      >
-                        <f.icon size={11} strokeWidth={1.8} className="text-text-faint shrink-0" />
-                        {f.text}
-                      </span>
-                    ))}
-                  </div>
-                  <ChevronRight
-                    size={16} strokeWidth={1.8}
-                    className={`text-text-faint shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}
-                  />
-                </button>
-
-                {open && (
-                  <div className="px-4 pb-4 pt-1 flex flex-col gap-2">
-                    {/* What actually happened, readable without entering edit mode. */}
-                    {d.session && (
-                      <div className="rounded-card bg-panel-inset border border-[var(--color-panel-border)] px-3.5 py-3 flex flex-col gap-2">
-                        {d.session.note && (
-                          <p className="font-sans text-[12px] text-text-dim leading-[17px] flex gap-1.5 items-start">
-                            <StickyNote size={12} strokeWidth={1.7} className="text-text-faint shrink-0 mt-0.5" />
-                            {d.session.note}
-                          </p>
-                        )}
-                        {d.session.exercises
-                          .filter(ex => ex.sets.some(s => s.done))
-                          .map(ex => {
-                            const top = topSet(ex)
-                            const doneCount = ex.sets.filter(s => s.done).length
-                            return (
-                              <div key={ex.exerciseId} className="flex items-baseline justify-between gap-3">
-                                <span className="font-sans text-[12.5px] text-text truncate">
-                                  {exerciseName(ex)}
-                                </span>
-                                <span className="font-mono text-[11px] text-text-dim tracking-[0.02em] shrink-0">
-                                  {doneCount}×{top ? ` ${formatSet(top, logUnit(ex))}` : ''}
-                                </span>
-                              </div>
-                            )
-                          })}
-                      </div>
-                    )}
-                    {/* Every entity is reachable from every day, in the same order,
-                        whether or not it was logged. These are actions, not claims:
-                        an unlogged entity offers a way in without asserting a "no". */}
-                    <div className="grid grid-cols-2 gap-2">
-                      {ENTITIES.map(e => (
-                        <button
-                          key={e.key}
-                          onClick={() => goEdit(d.key, e.to, e.section)}
-                          className="flex items-center justify-between px-3 py-2.5 rounded-card bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2 font-sans text-[12.5px] text-text font-medium truncate">
-                            <e.icon size={14} strokeWidth={1.7} className="text-text-dim shrink-0" />
-                            {e.label}
-                          </span>
-                          <ArrowRight size={13} strokeWidth={1.8} className="text-text-faint shrink-0" />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </Card>
       )}
 
-      {hasOlder && (
-        <Btn variant="secondary" fullWidth onClick={() => setWindowDays(w => w + WINDOW_STEP)}>
-          Load {WINDOW_STEP} more days
-        </Btn>
+      {months.map(month => (
+        <div key={month}>
+          <SectionLabel>{format(parseKey(`${month}-01`), 'MMMM yyyy')}</SectionLabel>
+          <Card noPad className="divide-y divide-[var(--color-divider)]">
+            {days.filter(d => d.date.startsWith(month)).map(d => (
+              <DayRow
+                key={d.date}
+                day={d}
+                isToday={d.date === today}
+                open={open === d.date}
+                onToggle={() => setOpen(open === d.date ? null : d.date)}
+              />
+            ))}
+          </Card>
+        </div>
+      ))}
+
+      {more && (
+        <Btn variant="secondary" fullWidth onClick={() => setLimit(n => n + PAGE)}>Show older days</Btn>
       )}
     </div>
   )
