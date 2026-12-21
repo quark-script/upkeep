@@ -18,7 +18,7 @@ function onTick(listener: () => void): () => void {
 }
 
 /** A value read from the clock, kept up to date. */
-export function useClock<T extends string | number>(read: () => T): T {
+export function useClock<T extends string | number | boolean>(read: () => T): T {
   return useSyncExternalStore(onTick, read)
 }
 

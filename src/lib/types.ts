@@ -177,7 +177,7 @@ export interface LegacyTargetOverrides extends Partial<MacroTargets> {
 }
 
 // One night's sleep, keyed by the date you went to bed, so `awake` is the
-// following morning. Times are 24h floats (0–25); values >24 crossed midnight.
+// following morning. Times are 24h floats; old entries go past 24 after midnight.
 export interface SleepEntry {
   phone?: number
   bed?: number
@@ -228,8 +228,8 @@ export interface SkinStep {
 }
 
 export interface Settings {
-  theme: 'vault' | 'ledger' | 'spec'
-  proteinTargetG?: number   // daily protein goal in grams; absent = derived from body weight
+  bedtime?: number          // target, a 24h float like the times above; absent = 10:30 PM
+  proteinTargetG?: number   // set by old versions, read once to work out the first targets
 }
 
 // One set on the workout screen.

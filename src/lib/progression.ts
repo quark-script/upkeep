@@ -1,4 +1,5 @@
-import { finished, topSet } from './stats'
+import { COMPOUND_IDS } from './data'
+import { finished, isBetterSet, topSet } from './stats'
 import type { Exercise, Session, ExerciseLog, LiveSet, LoadUnit, SetEntry } from './types'
 
 // ─── Units ───────────────────────────────────────────────────────────────────
@@ -163,6 +164,22 @@ export function applyBump(sets: LiveSet[], bump: Bump, min: number): LiveSet[] {
   // and there is no rep count to give back.
   if (bump.unit === 'time') return sets.map(s => ({ ...s, actR: bump.to }))
   return sets.map(s => ({ ...s, actW: bump.to, actR: min }))
+}
+
+/**
+ * The first main lift of a plan whose top set hasn't improved over its last three
+ * sessions: the set it's stuck at, and the increase if one is overdue.
+ */
+export function stalledLift(
+  plan: Exercise[], sessions: Session[],
+): { exercise: Exercise; at: SetEntry; bump: Bump | null } | null {
+  for (const exercise of plan.filter(ex => COMPOUND_IDS.has(ex.id))) {
+    const [newest, middle, at] = pastLogs(sessions, exercise).map(log => topSet(log)!)
+    if (at && !isBetterSet(newest, at) && !isBetterSet(middle, at)) {
+      return { exercise, at, bump: prefillFor(exercise, sessions).bump }
+    }
+  }
+  return null
 }
 
 /**

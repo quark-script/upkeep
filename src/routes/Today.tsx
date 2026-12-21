@@ -1,22 +1,25 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Moon, AlertTriangle, ArrowRight, Dumbbell, History as HistoryIcon, Settings, ChevronRight } from 'lucide-react'
+import { Moon, AlertTriangle, ArrowRight, Dumbbell, History as HistoryIcon, Settings as SettingsIcon, ChevronRight } from 'lucide-react'
 import { format, startOfWeek, eachDayOfInterval, endOfWeek, isAfter, isBefore } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { dateKey, dayBefore, parseKey } from '../lib/date'
 import { doneSets, unfinishedDraft } from '../lib/draft'
 import { useClock, useLogDate } from '../lib/dateContext'
-import { SPLIT, DAY_MUSCLES, COMPOUND_IDS } from '../lib/data'
+import { SPLIT, DAY_MUSCLES } from '../lib/data'
 import { planFor } from '../lib/library'
 import { targets } from '../lib/nutrition'
 import { calcStreak, dayTypeFor, TRAINING_DAYS_PER_WEEK } from '../lib/schedule'
-import { finished, sessionMinutes, sessionVolume } from '../lib/stats'
+import { stalledLift } from '../lib/progression'
+import { finished, formatSet, sessionMinutes, sessionVolume } from '../lib/stats'
 import { startWorkout } from '../lib/workout'
-import { sleepDurationH } from '../lib/sleep'
+import { bedtimeStatus, DEFAULT_BEDTIME, formatTime, sleepDurationH } from '../lib/sleep'
 import { count } from '../lib/text'
 import { useToast } from '../lib/toast'
-import type { Session, MeasurementEntry, SleepEntry, WorkoutType, DayType, StoredDraft, Profile, FoodEntry } from '../lib/types'
+import type {
+  DayType, FoodEntry, MeasurementEntry, Profile, Session, Settings, SleepEntry, StoredDraft, WorkoutType,
+} from '../lib/types'
 import { Card, Pill, Stat, SectionLabel, Divider, EmptyState } from '../components/ui'
 import { Sheet } from '../components/Sheet'
 import { InstallPrompt } from '../components/InstallPrompt'
@@ -36,34 +39,7 @@ const volume = (s: Session) => `${Math.round(sessionVolume(s)).toLocaleString()}
 const heroSecondary =
   'px-[18px] py-3.5 bg-transparent text-text-dim font-sans text-[12px] font-medium uppercase tracking-[0.04em] border-none cursor-pointer'
 
-function fmtSleepTime(h: number): string {
-  const hh = Math.floor(h) % 24
-  const mm = Math.round((h - Math.floor(h)) * 60)
-  const ampm = hh < 12 ? 'AM' : 'PM'
-  const disp = hh === 0 ? 12 : hh > 12 ? hh - 12 : hh
-  return `${disp}:${String(mm).padStart(2, '0')} ${ampm}`
-}
-
-function stalledCompound(sessions: Session[], type: WorkoutType) {
-  for (const ex of planFor(type).filter(e => COMPOUND_IDS.has(e.id))) {
-    const past = sessions
-      .filter(s => s.type === type && s.finishedAt)
-      .sort((a, b) => b.startedAt - a.startedAt)
-      .slice(0, 3)
-    if (past.length < 3) continue
-    const ws = past
-      .map(s => {
-        const el = s.exercises.find(e => e.exerciseId === ex.id)
-        if (!el?.sets.length) return null
-        return Math.max(...el.sets.map(s => s.weight))
-      })
-      .filter((w): w is number => w !== null)
-    if (ws.length === 3 && ws[0] === ws[1] && ws[1] === ws[2]) {
-      return { name: ex.name, weight: ws[0] }
-    }
-  }
-  return null
-}
+const BEDTIME_COLORS = { 'on time': 'success', late: 'warn', 'very late': 'danger' } as const
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
@@ -83,6 +59,7 @@ export default function Today() {
 
   const [foodToday]     = useLocalStorage<FoodEntry[]>(KEYS.foodDay(todayStr), [])
   const [sleepLast]     = useLocalStorage<SleepEntry>(KEYS.sleepDay(dayBefore(todayStr)), {})
+  const [{ bedtime = DEFAULT_BEDTIME }] = useLocalStorage<Settings>(KEYS.SETTINGS, {})
   const [dayOverride, setDayOverride] = useLocalStorage<DayType | null>(KEYS.dayOverride(todayStr), null)
   const planned = dayOverride ?? SPLIT[today.getDay()]
 
@@ -115,7 +92,7 @@ export default function Today() {
   )
   const macroTargets = targets()
 
-  const stall = !done && dayType !== 'REST' ? stalledCompound(sessions, dayType) : null
+  const stall = !done && dayType !== 'REST' ? stalledLift(planFor(dayType), sessions) : null
 
   const recentSessions = allDone.slice(-4).reverse()
 
@@ -139,17 +116,13 @@ export default function Today() {
     }
   }, [toast])
 
-  const sleepHours = sleepDurationH(sleepLast ?? {})
+  const sleepHours = sleepDurationH(sleepLast)
+  const bedStatus = sleepLast.bed != null ? bedtimeStatus(sleepLast.bed, bedtime) : null
   const sleepDetail = [
-    sleepLast?.phone != null ? `PHONE ${fmtSleepTime(sleepLast.phone)}` : null,
-    sleepLast?.quality != null ? `RESTED ${sleepLast.quality}/5` : null,
+    sleepLast.bed != null && `BED ${formatTime(sleepLast.bed)}`,
+    sleepLast.phone != null && `PHONE ${formatTime(sleepLast.phone)}`,
+    sleepLast.quality != null && `RESTED ${sleepLast.quality}/5`,
   ].filter(Boolean).join(' · ')
-
-  const sleepBedTime = sleepLast?.bed
-  const sleepStatus  =
-    sleepBedTime == null ? null :
-    sleepBedTime < 22.75 ? 'on target' :
-    sleepBedTime < 23.5  ? 'late'      : 'very late'
 
   return (
     <div className="pt-6 pb-8 flex flex-col gap-4">
@@ -157,7 +130,7 @@ export default function Today() {
       <div className="flex justify-between items-end">
         <div>
           <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.14em]">
-            {format(today, "EEE · MMM d · 'Week' w")}
+            {format(today, "EEE · MMM d · 'Week' I")}
           </p>
           <h1 className="font-serif text-[30px] leading-[34px] text-text font-medium tracking-[-0.04em] mt-1">
             {hello},<br />{profile?.name ?? 'there'}.
@@ -170,7 +143,7 @@ export default function Today() {
         >
           {profile?.name ? profile.name.slice(0, 2).toUpperCase() : 'UK'}
           <span className="absolute -bottom-0.5 -right-0.5 w-[15px] h-[15px] rounded-full bg-panel border border-[var(--color-panel-border)] flex items-center justify-center">
-            <Settings size={9} strokeWidth={2} className="text-text-dim" />
+            <SettingsIcon size={9} strokeWidth={2} className="text-text-dim" />
           </span>
         </button>
       </div>
@@ -235,9 +208,13 @@ export default function Today() {
         <Card warnBorder className="flex gap-3 items-start">
           <AlertTriangle size={16} strokeWidth={1.6} className="text-warn mt-0.5 shrink-0" />
           <div>
-            <p className="font-sans text-[13px] text-text font-semibold">{stall.name} stalled</p>
+            <p className="font-sans text-[13px] text-text font-semibold">
+              {stall.exercise.name} {stall.bump ? `is ready for ${stall.bump.to} kg` : 'stalled'}
+            </p>
             <p className="font-sans text-[12px] text-text-dim mt-0.5 leading-[17px]">
-              {stall.weight} kg for 3 sessions running. Push harder or check form.
+              {stall.bump
+                ? `${stall.bump.reason}.`
+                : `Nothing better than ${formatSet(stall.at, stall.exercise.unit ?? 'kg')} in 3 sessions. Push harder or check form.`}
             </p>
           </div>
         </Card>
@@ -247,7 +224,7 @@ export default function Today() {
 
       {/* ── Snapshot ── */}
       <div>
-        <SectionLabel right={`WEEK ${format(today, 'w')}`}>Snapshot</SectionLabel>
+        <SectionLabel right={`WEEK ${format(today, 'I')}`}>Snapshot</SectionLabel>
         <Card>
           <div className="grid grid-cols-2 gap-x-4 gap-y-5">
             <Stat label="Body weight" value={bodyWeight != null ? bodyWeight.toFixed(1) : '–'} unit={bodyWeight != null ? 'KG' : ''} />
@@ -308,11 +285,7 @@ export default function Today() {
                 <p className="font-mono text-[22px] text-text font-medium tracking-[-0.02em]">
                   {sleepHours.toFixed(1)}h
                 </p>
-                {sleepStatus && (
-                  <Pill color={sleepStatus === 'on target' ? 'success' : sleepStatus === 'late' ? 'warn' : 'danger'}>
-                    {sleepStatus}
-                  </Pill>
-                )}
+                {bedStatus && <Pill color={BEDTIME_COLORS[bedStatus]}>Bed {bedStatus}</Pill>}
               </div>
               {sleepDetail && (
                 <p className="font-mono text-[11px] text-text-dim tracking-[0.04em] mt-0.5">{sleepDetail}</p>

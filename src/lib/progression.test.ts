@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { prefillFor } from './progression'
+import { prefillFor, stalledLift } from './progression'
 import { memoryStorage } from './__fixtures__/memoryStorage'
 import type { Exercise, Session, SetEntry } from './types'
 
@@ -39,5 +39,30 @@ describe('filling in a lift', () => {
   it('goes up by the step set for the lift', () => {
     const twice = [session(1, sets(60, 10)), session(2, sets(60, 10))]
     expect(prefillFor({ ...press, step: 5 }, twice).bump).toMatchObject({ to: 65 })
+  })
+})
+
+describe('a stalled lift', () => {
+  beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()))
+  const bench = { ...press, id: 'bench-press' }
+  const history = (...tops: SetEntry[][]) => tops.map((s, i) => {
+    const one = session(i + 1, s)
+    return { ...one, exercises: [{ ...one.exercises[0], exerciseId: 'bench-press' }] }
+  })
+
+  it('is one with no better top set in three sessions', () => {
+    const stuck = history(sets(60, 8), sets(60, 8), sets(57.5, 8))
+    expect(stalledLift([bench], stuck)).toMatchObject({ at: { weight: 60, reps: 8 }, bump: null })
+    expect(stalledLift([bench], stuck.slice(1))).toBeNull()
+  })
+
+  it('is not one that gained reps, or whose sets were never done', () => {
+    expect(stalledLift([bench], history(sets(60, 8), sets(60, 8), sets(60, 9)))).toBeNull()
+    expect(stalledLift([bench], history(sets(60, 8), sets(60, 8), sets(60, 8, false)))).toBeNull()
+  })
+
+  it('says when more weight is what it needs', () => {
+    expect(stalledLift([bench], history(sets(60, 10), sets(60, 10), sets(60, 10))))
+      .toMatchObject({ bump: { to: 62.5 } })
   })
 })

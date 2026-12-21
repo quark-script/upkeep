@@ -1,59 +1,35 @@
 import { useState } from 'react'
-import { Moon, Clock, Sunrise } from 'lucide-react'
+import { Moon, Clock, Sunrise, X } from 'lucide-react'
 import { format } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS, readJSON } from '../lib/storage'
-import { sleepDurationH } from '../lib/sleep'
-import { useLogDate } from '../lib/dateContext'
+import {
+  averageTime, bedtimeStatus, DEFAULT_BEDTIME, formatTime, fromHHMM, hoursBetween, sleepDurationH, toHHMM,
+} from '../lib/sleep'
+import { useClock, useLogDate } from '../lib/dateContext'
 import { dayBefore, lastDays, parseKey } from '../lib/date'
-import type { SleepEntry } from '../lib/types'
+import type { Settings, SleepEntry } from '../lib/types'
 import { Card, PageTitle, Divider } from '../components/ui'
 import { DateStrip } from '../components/DateStrip'
 import { MedicinesCard } from '../components/Medicines'
 import { SkincareCard } from '../components/Skincare'
 import { FoodDay } from '../components/FoodDay'
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function fmtTime(h: number | undefined | null): string {
-  if (h == null) return '– : –'
-  const hh = Math.floor(h) % 24
-  const mm  = Math.round((h - Math.floor(h)) * 60)
-  const ampm = hh < 12 ? 'AM' : 'PM'
-  const disp = hh === 0 ? 12 : hh > 12 ? hh - 12 : hh
-  return `${disp}:${String(mm).padStart(2, '0')} ${ampm}`
-}
-
-// 24h float (e.g. 22.5) ↔ "HH:MM" string for <input type="time">
-function floatToHHMM(v: number): string {
-  let hh = Math.floor(v) % 24
-  let mm = Math.round((v - Math.floor(v)) * 60)
-  if (mm === 60) { mm = 0; hh = (hh + 1) % 24 }
-  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
-}
-function hhmmToFloat(s: string): number | null {
-  const m = s.match(/^(\d{1,2}):(\d{2})$/)
-  if (!m) return null
-  const h = Number(m[1]), mm = Number(m[2])
-  if (h > 23 || mm > 59) return null
-  return h + mm / 60
-}
-function nowFloat(): number {
-  const n = new Date()
-  return n.getHours() + n.getMinutes() / 60
-}
-
-// Map a time-float to % within the sleep window (21.5h–32.5h)
-const WIN_START = 21.5
-const WIN_END   = 32.5
-function toX(h: number | undefined | null): number | null {
-  if (h == null) return null
-  let v = h
-  if (v < 12) v += 24  // awake times cross midnight
-  return Math.max(0, Math.min(100, ((v - WIN_START) / (WIN_END - WIN_START)) * 100))
-}
-
 // ─── SleepTracker ─────────────────────────────────────────────────────────────
+
+const nowTime = () => new Date().getHours() + new Date().getMinutes() / 60
+
+// The chart runs from an hour before the target bedtime.
+const CHART_HOURS = 11
+
+/** Where a time falls on the chart, in %. */
+function toX(time: number, target: number): number {
+  const middle = target - 1 + CHART_HOURS / 2
+  const x = (hoursBetween(middle % 24, time) + CHART_HOURS / 2) / CHART_HOURS
+  return Math.max(0, Math.min(100, x * 100))
+}
+
+const BAR_COLORS = { 'on time': 'bg-success', late: 'bg-warn', 'very late': 'bg-danger' }
 
 type SleepStage = 'phone' | 'bed' | 'awake'
 
@@ -71,24 +47,16 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
   // The night before the one being edited, where a morning wake-up belongs.
   const prevKey = dayBefore(date)
   const [prevSleep, setPrevSleep] = useLocalStorage<SleepEntry>(KEYS.sleepDay(prevKey), {})
+  const [{ bedtime: target = DEFAULT_BEDTIME }, setSettings] = useLocalStorage<Settings>(KEYS.SETTINGS, {})
+  const isMorning = useClock(() => new Date().getHours() < 12)
 
   // Week chart always reflects the real trailing 7 days.
-  const weekData = lastDays(today, 7).reverse().map(key => {
+  const week = lastDays(today, 7).reverse().map(key => {
     const entry = readJSON<SleepEntry>(KEYS.sleepDay(key), {})
-    return { label: format(parseKey(key), 'EEE').slice(0, 2), isToday: key === today, ...entry, dur: sleepDurationH(entry) }
+    return { key, ...entry, hours: sleepDurationH(entry) }
   })
-
-  const complete = weekData.filter(d => d.bed != null && d.awake != null)
-  const avg = (k: SleepStage) =>
-    complete.length > 0
-      ? complete.reduce((a, d) => a + ((d as Record<string, unknown>)[k] as number ?? 0), 0) / complete.length
-      : null
-  const avgPhone = avg('phone')
-  const avgBed   = avg('bed')
-  const avgAwake = avg('awake')
-  const avgDur   = complete.length > 0
-    ? complete.reduce((a, d) => a + (d.dur ?? 0), 0) / complete.length
-    : null
+  const nights = week.flatMap(d => d.hours ?? [])
+  const avgHours = nights.length > 0 ? nights.reduce((a, h) => a + h, 0) / nights.length : null
 
   const setStage = (k: SleepStage, v: number | undefined) => {
     setSleep(prev => {
@@ -107,9 +75,9 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
   // You wake up on *this* date, but the night is filed under yesterday. Rather
   // than make you go find it, offer to fill it in from here.
   //
-  // Only when viewing today: the button stamps the current clock time, which is
-  // meaningless against some past night and would store a negative duration.
-  const needsPrevWake = isToday && prevSleep.bed != null && prevSleep.awake == null
+  // Only this morning: the button stores the time on the clock, which says nothing
+  // about a night further back, or about when you woke once it's the afternoon.
+  const needsPrevWake = isToday && isMorning && prevSleep.bed != null && prevSleep.awake == null
   const nightLabel = format(parseKey(date), 'EEE d MMM')
 
   return (
@@ -120,67 +88,75 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
           <Moon size={18} strokeWidth={1.6} className="text-text" />
         </div>
         <div className="flex-1">
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.12em]">Sleep cycle · this week</p>
+          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.12em]">Sleep · this week</p>
           <p className="font-serif text-[20px] text-text font-medium tracking-[-0.03em] mt-0.5">
             Avg ·{' '}
-            <span className="font-mono">{avgDur != null ? `${avgDur.toFixed(1)}h` : '–'}</span>
+            <span className="font-mono">{avgHours != null ? `${avgHours.toFixed(1)}h` : '–'}</span>
           </p>
         </div>
-        <div className="text-right">
-          <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.12em]">Target</p>
-          <p className="font-mono text-[14px] text-accent font-semibold">10:30 PM</p>
-        </div>
+        <label className="text-right cursor-pointer">
+          <span className="block font-mono text-[10px] text-text-dim uppercase tracking-[0.12em]">Target</span>
+          <input
+            type="time"
+            aria-label="Target bedtime"
+            value={toHHMM(target)}
+            onChange={e => {
+              const bedtime = fromHHMM(e.target.value)
+              if (bedtime !== undefined) setSettings(s => ({ ...s, bedtime }))
+            }}
+            className="bg-transparent border-none outline-none p-0 font-mono text-[16px] text-accent font-semibold"
+          />
+        </label>
       </div>
 
       {/* Averages strip */}
       <div className="grid grid-cols-3 border-b border-[var(--color-divider)]">
-        {([
-          { label: 'Phone away', v: avgPhone },
-          { label: 'In bed',     v: avgBed   },
-          { label: 'Awake',      v: avgAwake },
-        ] as { label: string; v: number | null }[]).map((s, i) => (
-          <div
-            key={s.label}
-            className={`px-3.5 py-3 ${i > 0 ? 'border-l border-[var(--color-divider)]' : ''}`}
-          >
-            <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.09em]">{s.label}</p>
-            <p className="font-mono text-[17px] text-text font-medium tracking-[-0.02em] mt-1">
-              {s.v != null ? fmtTime(s.v) : '–'}
-            </p>
-          </div>
-        ))}
+        {SLEEP_STAGES.map((s, i) => {
+          const avg = averageTime(week.flatMap(d => d[s.k] ?? []))
+          return (
+            <div key={s.k} className={`px-3.5 py-3 ${i > 0 ? 'border-l border-[var(--color-divider)]' : ''}`}>
+              <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.09em]">{s.label}</p>
+              <p className="font-mono text-[17px] text-text font-medium tracking-[-0.02em] mt-1">
+                {avg != null ? formatTime(avg) : '–'}
+              </p>
+            </div>
+          )
+        })}
       </div>
 
       {/* Per-day timeline */}
       <div className="px-3.5 pt-4 pb-2">
         {/* axis labels */}
-        <div className="grid mb-1.5 pl-[36px]" style={{ gridTemplateColumns: '1fr' }}>
-          <div className="flex justify-between font-mono text-[10px] text-text-faint uppercase tracking-[0.06em] pr-[60px]">
-            <span>10P</span><span>12A</span><span>2A</span><span>4A</span><span>6A</span><span>8A</span>
-          </div>
+        <div className="relative h-[15px] mb-1.5 ml-[36px] mr-[60px]">
+          {[0, 2, 4, 6, 8, 10].map(i => {
+            const h = (Math.ceil(target - 1) + i) % 24
+            return (
+              <span
+                key={i}
+                className="absolute -translate-x-1/2 font-mono text-[10px] text-text-faint tracking-[0.06em]"
+                style={{ left: `${toX(h, target)}%` }}
+              >
+                {h % 12 || 12}{h < 12 ? 'A' : 'P'}
+              </span>
+            )
+          })}
         </div>
 
-        {weekData.map((d, i) => {
-          const px = toX(d.phone as number | null)
-          const bx = toX(d.bed   as number | null)
-          const ax = toX(d.awake as number | null)
-          const bedH: number | undefined = d.bed as number | undefined
-          const barColor =
-            bedH == null     ? 'transparent' :
-            bedH < 22.75     ? '#9CB084' :   // success
-            bedH < 23.5      ? '#D5A45F' :   // warn
-                               '#B0413E'     // danger
+        {week.map(d => {
+          const px = d.phone != null ? toX(d.phone, target) : null
+          const bx = d.bed   != null ? toX(d.bed,   target) : null
+          const ax = d.awake != null ? toX(d.awake, target) : null
 
           return (
             <div
-              key={i}
+              key={d.key}
               className="grid items-center gap-2 py-1.5"
               style={{ gridTemplateColumns: '28px 1fr 52px' }}
             >
               <span
-                className={`font-mono text-[11px] uppercase tracking-[0.06em] ${d.isToday ? 'text-accent font-semibold' : 'text-text-dim'}`}
+                className={`font-mono text-[11px] uppercase tracking-[0.06em] ${d.key === today ? 'text-accent font-semibold' : 'text-text-dim'}`}
               >
-                {d.label}
+                {format(parseKey(d.key), 'EEEEEE')}
               </span>
 
               {/* track */}
@@ -189,10 +165,10 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
                 <div className="absolute left-0 right-0 top-[7px] h-[3px] rounded-pill bg-panel-inset" />
 
                 {/* asleep bar (bed → awake) */}
-                {bx != null && ax != null && (
+                {d.hours != null && (
                   <div
-                    className="absolute top-[5px] h-[7px] rounded-pill"
-                    style={{ left: `${bx}%`, width: `${ax - bx}%`, background: barColor, opacity: 0.85 }}
+                    className={`absolute top-[5px] h-[7px] rounded-pill opacity-[0.85] ${BAR_COLORS[bedtimeStatus(d.bed!, target)]}`}
+                    style={{ left: `${bx}%`, width: `${ax! - bx!}%` }}
                   />
                 )}
 
@@ -224,15 +200,15 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
                   </div>
                 )}
 
-                {/* target line 10:30 PM */}
+                {/* target line */}
                 <div
                   className="absolute top-[-2px] bottom-[-2px] w-px bg-accent opacity-20"
-                  style={{ left: `${toX(22.5)!}%` }}
+                  style={{ left: `${toX(target, target)}%` }}
                 />
               </div>
 
               <div className="font-mono text-[11px] text-text-dim tracking-[-0.01em] text-right">
-                {d.dur != null ? `${d.dur.toFixed(1)}h` : '–'}
+                {d.hours != null ? `${d.hours.toFixed(1)}h` : '–'}
               </div>
             </div>
           )
@@ -265,7 +241,7 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
             </p>
           </div>
           <button
-            onClick={() => setPrevSleep(prev => ({ ...prev, awake: nowFloat() }))}
+            onClick={() => setPrevSleep(prev => ({ ...prev, awake: nowTime() }))}
             className="shrink-0 px-3 py-2 rounded-card bg-accent text-accent-text font-mono text-[11px] font-semibold uppercase tracking-[0.06em] border-none cursor-pointer"
           >
             Log now
@@ -312,15 +288,13 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
                 </span>
                 <input
                   type="time"
-                  value={on ? floatToHHMM(val!) : ''}
-                  onChange={e => {
-                    const v = hhmmToFloat(e.target.value)
-                    setStage(s.k, v ?? undefined)
-                  }}
+                  aria-label={s.label}
+                  value={on ? toHHMM(val) : ''}
+                  onChange={e => setStage(s.k, fromHHMM(e.target.value))}
                   className="flex-1 min-w-0 bg-transparent border-none outline-none font-mono text-[16px] text-text"
                 />
                 <button
-                  onClick={() => setStage(s.k, nowFloat())}
+                  onClick={() => setStage(s.k, nowTime())}
                   className="flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.06em] text-text-dim hover:text-accent bg-transparent border-none cursor-pointer shrink-0 px-1.5 py-1"
                 >
                   <Clock size={11} strokeWidth={1.8} /> Now
@@ -329,11 +303,9 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
                   <button
                     onClick={() => setStage(s.k, undefined)}
                     className="w-5 h-5 flex items-center justify-center rounded-full bg-panel border border-[var(--color-panel-border)] cursor-pointer shrink-0"
-                    title={`Clear ${s.label}`}
+                    aria-label={`Clear ${s.label.toLowerCase()}`}
                   >
-                    <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
-                      <path d="M1.5 1.5l5 5M6.5 1.5l-5 5" stroke="#9A968D" strokeWidth="1.3" strokeLinecap="round" />
-                    </svg>
+                    <X size={10} strokeWidth={2} className="text-text-dim" />
                   </button>
                 )}
               </div>
