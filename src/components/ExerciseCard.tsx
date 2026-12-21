@@ -72,8 +72,8 @@ function VersusLast({ set, last, isTime }: { set: LiveSet; last: SetEntry | null
   if (load === 0 && count === 0) return <span className="text-text-dim">= last</span>
   return (
     <span className={load > 0 || (load === 0 && count > 0) ? 'text-accent' : 'text-warn'}>
-      {[load !== 0 && `${signed(load)}kg`, count !== 0 && `${signed(count)}${isTime ? 's' : 'r'}`]
-        .filter(Boolean).join(' · ')}
+      {load !== 0 && <span className="block">{signed(load)}kg</span>}
+      {count !== 0 && <span className="block">{signed(count)}{isTime ? 's' : 'r'}</span>}
     </span>
   )
 }
