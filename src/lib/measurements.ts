@@ -5,7 +5,7 @@ import type { MeasurementEntry } from './types'
 // in every chart and add 39 inches to a chest measured for the first time.
 
 const BODY_KEYS = ['weight', 'bodyFat', 'muscleMass', 'bmi', 'bmr'] as const
-const TAPE_KEYS = [
+export const TAPE_KEYS = [
   'neck', 'shoulder', 'chest', 'biceps', 'forearm', 'upperAbdomen', 'lowerAbdomen', 'waist', 'hips', 'thigh', 'calf',
 ] as const
 

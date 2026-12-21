@@ -1,16 +1,18 @@
-import { format, subDays } from 'date-fns'
+import { format } from 'date-fns'
 import { KEYS, DAY_PREFIXES, readJSON } from './storage'
-import { dateKey, parseKey } from './date'
+import { lastDays, parseKey, todayKey } from './date'
 import {
   sessionVolume, sessionMinutes, exerciseName, logUnit, formatSet, formatScore, topSet, prEvents,
   latestBodyWeightKg,
 } from './stats'
+import { byDate, reading, TAPE_KEYS, type MeasureKey } from './measurements'
 import { targets, dayMacros, dayEntries, foodById, isMigratedDay } from './nutrition'
-import { isDue, scheduleLabel, adherence } from './routines'
-import { sleepDurationH } from './sleep'
+import { adherence, isDue, scheduleLabel, type Ticks } from './routines'
+import { sleepDurationH, toHHMM } from './sleep'
+import { count, signed } from './text'
 import type { Session, MeasurementEntry, Profile, SleepEntry, Medicine, SkinStep } from './types'
 
-// ─── Shared maths ────────────────────────────────────────────────────────────
+// ─── Shared ──────────────────────────────────────────────────────────────────
 
 function readDayKeys<T>(prefix: string): { date: string; value: T }[] {
   return Object.keys(localStorage)
@@ -18,6 +20,15 @@ function readDayKeys<T>(prefix: string): { date: string; value: T }[] {
     .sort()
     .map(k => ({ date: k.slice(prefix.length), value: readJSON<T | null>(k, null) }))
     .filter((x): x is { date: string; value: T } => x.value !== null)
+}
+
+/** "22:30", or null for a time that wasn't logged. */
+const clock = (time: number | undefined) => (time == null ? null : toHHMM(time))
+
+/** How a portion was entered. */
+function servingLabel(foodId: string, servingId: string | undefined): string {
+  if (!servingId) return 'grams'
+  return foodById(foodId)?.servings.find(s => s.id === servingId)?.label ?? 'serving'
 }
 
 // ─── Clean, self-describing report (JSON) ────────────────────────────────────
@@ -57,19 +68,18 @@ export function buildReport() {
   const sleep = readDayKeys<SleepEntry>(DAY_PREFIXES.sleep)
     .map(({ date, value }) => ({
       nightOf: date,
-      phoneAway: value.phone ?? null,
-      inBed: value.bed ?? null,
-      awake: value.awake ?? null,
+      phoneAway: clock(value.phone),
+      inBed: clock(value.bed),
+      awake: clock(value.awake),
       durationH: sleepDurationH(value),
       quality: value.quality ?? null,
     }))
 
-  const t = targets()
-  const nutrition = readDayKeys<unknown>(DAY_PREFIXES.food)
+  const foodLog = readDayKeys<unknown>(DAY_PREFIXES.food)
     .map(({ date }) => ({
       date,
       ...dayMacros(date),
-      targets: t ? { kcal: t.kcal, protein: t.protein, carbs: t.carbs, fat: t.fat } : null,
+      partial: isMigratedDay(date),
       items: dayEntries(date).map(e => ({
         slot: e.slot,
         food: e.name,
@@ -85,7 +95,7 @@ export function buildReport() {
   const medName = new Map(meds.map(m => [m.id, m.dose ? `${m.name} ${m.dose}` : m.name]))
   const skinName = new Map(skin.map(s => [s.id, s.brand ? `${s.brand} ${s.label}` : s.label]))
 
-  const medicineLog = readDayKeys<Record<string, boolean>>(DAY_PREFIXES.meds)
+  const medicineLog = readDayKeys<Ticks>(DAY_PREFIXES.meds)
     .map(({ date, value }) => ({
       date,
       taken: Object.entries(value).filter(([, v]) => v).map(([id]) => medName.get(id) ?? id),
@@ -94,7 +104,7 @@ export function buildReport() {
         .map(m => medName.get(m.id) ?? m.id),
     }))
 
-  const skincareLog = readDayKeys<Record<string, boolean>>(DAY_PREFIXES.skin)
+  const skincareLog = readDayKeys<Ticks>(DAY_PREFIXES.skin)
     .map(({ date, value }) => ({
       date,
       done: Object.entries(value).filter(([, v]) => v).map(([id]) => skinName.get(id) ?? id),
@@ -105,14 +115,18 @@ export function buildReport() {
 
   return {
     app: 'Upkeep',
-    schemaVersion: 3,
+    schemaVersion: 4,
     exportedAt: new Date().toISOString(),
     legend: {
+      null: 'not logged or not measured; it never means zero',
       weight: 'kilograms (kg)',
-      times: '24-hour local clock as decimal hours (22.5 = 22:30); sleep times past midnight may read >24',
+      tapeInches: 'body measurements in inches',
+      times: '24-hour local clock',
       sleep: 'each entry is keyed by nightOf, the date the lifter went to bed; `awake` is the following morning',
       sleepQuality: 'self-rated 1 (wrecked) to 5 (fully rested); null when not rated',
-      proteinG: 'estimated grams of protein from the items ticked that day, against the daily targetG',
+      nutrition:
+        'kcal, and protein, carbs and fat in grams. targets are the current ones. ' +
+        'partial = carried over from a version that only ticked protein sources, so the totals are not the whole day.',
       loadUnit:
         'kg = weightKg is the external load. ' +
         'bodyweight = weightKg is weight ADDED to the lifter (0 means unloaded). ' +
@@ -124,24 +138,24 @@ export function buildReport() {
     bodyWeightKgUsedForVolume: latestBodyWeightKg() || null,
     profile,
     workouts,
-    measurements: measurements.map(m => ({
+    measurements: byDate(measurements).map(m => ({
       date: m.date,
-      weightKg: m.weight,
-      bodyFatPct: m.bodyFat,
-      muscleMassKg: m.muscleMass,
-      bmi: m.bmi,
-      bmr: m.bmr,
-      circumferencesCm: m.measurements,
+      weightKg: reading(m, 'weight'),
+      bodyFatPct: reading(m, 'bodyFat'),
+      muscleMassKg: reading(m, 'muscleMass'),
+      bmi: reading(m, 'bmi'),
+      bmr: reading(m, 'bmr'),
+      tapeInches: Object.fromEntries(TAPE_KEYS.map(key => [key, reading(m, key)])),
     })),
     sleep,
-    nutrition,
+    nutrition: { targets: targets(), log: foodLog },
     medicines: {
       regimen: meds.map(m => ({
         name: m.name,
         dose: m.dose ?? null,
         form: m.form ?? null,
         frequency: scheduleLabel(m.schedule),
-        takenAt: m.slot,
+        takenAt: m.schedule.kind === 'asNeeded' ? null : m.slot,
         note: m.note ?? null,
         startedOn: m.startedOn ?? null,
         active: m.active,
@@ -205,17 +219,11 @@ export function sessionsToCSV(sessions: Session[]): string {
 export function measurementsToCSV(ms: MeasurementEntry[]): string {
   const rows = [csvRow([
     'date', 'weight_kg', 'body_fat_pct', 'muscle_mass_kg', 'bmi', 'bmr',
-    'neck', 'shoulder', 'chest', 'biceps', 'forearm', 'upper_abdomen',
-    'lower_abdomen', 'waist', 'hips', 'thigh', 'calf',
+    'neck_in', 'shoulder_in', 'chest_in', 'biceps_in', 'forearm_in', 'upper_abdomen_in',
+    'lower_abdomen_in', 'waist_in', 'hips_in', 'thigh_in', 'calf_in',
   ])]
-  for (const m of ms) {
-    const t = m.measurements
-    rows.push(csvRow([
-      m.date, m.weight, m.bodyFat, m.muscleMass, m.bmi, m.bmr,
-      t.neck, t.shoulder, t.chest, t.biceps, t.forearm, t.upperAbdomen,
-      t.lowerAbdomen, t.waist, t.hips, t.thigh, t.calf,
-    ]))
-  }
+  const keys: MeasureKey[] = ['weight', 'bodyFat', 'muscleMass', 'bmi', 'bmr', ...TAPE_KEYS]
+  for (const m of byDate(ms)) rows.push(csvRow([m.date, ...keys.map(key => reading(m, key))]))
   return rows.join('\n')
 }
 
@@ -223,8 +231,7 @@ export function sleepToCSV(): string {
   const rows = [csvRow(['night_of', 'phone_away', 'in_bed', 'awake', 'duration_h', 'quality_1_5'])]
   readDayKeys<SleepEntry>(DAY_PREFIXES.sleep).forEach(({ date, value }) => {
     rows.push(csvRow([
-      date, value.phone ?? '', value.bed ?? '', value.awake ?? '',
-      sleepDurationH(value) ?? '', value.quality ?? '',
+      date, clock(value.phone), clock(value.bed), clock(value.awake), sleepDurationH(value), value.quality,
     ]))
   })
   return rows.join('\n')
@@ -232,11 +239,10 @@ export function sleepToCSV(): string {
 
 // ─── Weekly digest (plain markdown for a human or AI trainer) ────────────────
 
-export function buildWeeklyDigest(): string {
-  const today = new Date()
-  const startKey = dateKey(subDays(today, 6))
-  const endKey = dateKey(today)
-  const inWin = (d: string) => d >= startKey && d <= endKey
+export function buildWeeklyDigest(today = todayKey()): string {
+  const week = lastDays(today, 7)
+  const inWin = (d: string) => week.includes(d)
+  const day = (key: string) => format(parseKey(key), 'MMM d')
 
   const allSessions = readJSON<Session[]>(KEYS.SESSIONS, [])
   const sessions = allSessions
@@ -246,13 +252,13 @@ export function buildWeeklyDigest(): string {
 
   const L: string[] = []
   L.push('# Upkeep weekly digest')
-  L.push(`**${format(parseKey(startKey), 'MMM d')} – ${format(parseKey(endKey), 'MMM d, yyyy')}**`)
+  L.push(`**${day(week.at(-1)!)} – ${format(parseKey(today), 'MMM d, yyyy')}**`)
   if (profile?.name) L.push(`Lifter: ${profile.name}`)
   L.push('')
 
   // Training
   const totalVol = sessions.reduce((a, s) => a + sessionVolume(s), 0)
-  L.push(`## Training: ${sessions.length} session${sessions.length === 1 ? '' : 's'} · ${Math.round(totalVol).toLocaleString()} kg total`)
+  L.push(`## Training: ${count(sessions.length, 'session')} · ${Math.round(totalVol).toLocaleString()} kg total`)
   if (sessions.length === 0) L.push('_No workouts logged this week._')
   for (const s of sessions) {
     const dur = sessionMinutes(s)
@@ -262,7 +268,7 @@ export function buildWeeklyDigest(): string {
       const done = ex.sets.filter(st => st.done)
       const top = topSet(ex)
       if (!top) continue
-      L.push(`  - ${exerciseName(ex)}: ${done.length} sets, top ${formatSet(top, logUnit(ex))}${ex.note ? ` (${ex.note})` : ''}`)
+      L.push(`  - ${exerciseName(ex)}: ${count(done.length, 'set')}, top ${formatSet(top, logUnit(ex))}${ex.note ? ` (${ex.note})` : ''}`)
     }
   }
   L.push('')
@@ -271,7 +277,7 @@ export function buildWeeklyDigest(): string {
   const prs = prEvents(allSessions).filter(e => inWin(e.session.date))
   if (prs.length > 0) {
     L.push('## New PRs (est. 1RM)')
-    prs.forEach(e => L.push(`- ${exerciseName(e.log)}: **${formatScore(e.value, logUnit(e.log))}** (${format(parseKey(e.session.date), 'MMM d')})`))
+    prs.forEach(e => L.push(`- ${exerciseName(e.log)}: **${formatScore(e.value, logUnit(e.log))}** (${day(e.session.date)})`))
     L.push('')
   }
 
@@ -279,8 +285,9 @@ export function buildWeeklyDigest(): string {
   const t = targets()
   // Days reconstructed from the old protein checkboxes recorded supplements
   // only; averaging them in would report a ~300 kcal/day intake that never
-  // happened. They are counted separately, not silently dropped.
-  const allFoodDays = readDayKeys<unknown>(DAY_PREFIXES.food).filter(({ date }) => inWin(date))
+  // happened. They are counted separately, not silently dropped. Today isn't
+  // over, so it would pull the average down too.
+  const allFoodDays = readDayKeys<unknown>(DAY_PREFIXES.food).filter(({ date }) => inWin(date) && date !== today)
   const partial = allFoodDays.filter(({ date }) => isMigratedDay(date)).length
   const foodDays = allFoodDays
     .filter(({ date }) => !isMigratedDay(date))
@@ -294,10 +301,10 @@ export function buildWeeklyDigest(): string {
     L.push(`- Protein ${avg(m => m.protein)} g · carbs ${avg(m => m.carbs)} g · fat ${avg(m => m.fat)} g per day`)
     if (t) {
       const proteinHit = foodDays.filter(m => m.protein >= t.protein).length
-      L.push(`- Protein target (${t.protein} g) hit on ${proteinHit} of ${foodDays.length} logged day${foodDays.length === 1 ? '' : 's'}`)
+      L.push(`- Protein target (${t.protein} g) hit on ${proteinHit} of ${count(foodDays.length, 'logged day')}`)
     }
     if (partial > 0) {
-      L.push(`- ${partial} earlier day${partial === 1 ? '' : 's'} carried over from protein-only logging, excluded from these averages`)
+      L.push(`- ${count(partial, 'earlier day')} carried over from protein-only logging, excluded from these averages`)
     }
     L.push('')
   }
@@ -310,7 +317,7 @@ export function buildWeeklyDigest(): string {
     const parts: string[] = []
     if (durations.length > 0) {
       const avg = durations.reduce((a, d) => a + d, 0) / durations.length
-      parts.push(`${avg.toFixed(1)} h average over ${durations.length} night${durations.length === 1 ? '' : 's'}`)
+      parts.push(`${avg.toFixed(1)} h average over ${count(durations.length, 'night')}`)
     }
     if (qualities.length > 0) {
       const avgQ = qualities.reduce((a, q) => a + q, 0) / qualities.length
@@ -321,72 +328,44 @@ export function buildWeeklyDigest(): string {
   }
 
   // Body
-  const ms = readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
-    .sort((a, b) => a.date.localeCompare(b.date))
-  if (ms.length > 0) {
-    const latest = ms.at(-1)!
-    const prev = ms.length > 1 ? ms[ms.length - 2] : null
-    const d = (cur: number, was?: number) => (was == null ? '' : ` (${cur - was >= 0 ? '+' : ''}${(cur - was).toFixed(1)})`)
-    L.push('## Body: latest measurement ' + format(parseKey(latest.date), 'MMM d'))
-    L.push(`- Weight: ${latest.weight} kg${d(latest.weight, prev?.weight)}`)
-    L.push(`- Body fat: ${latest.bodyFat}%${d(latest.bodyFat, prev?.bodyFat)}`)
-    L.push(`- Muscle: ${latest.muscleMass} kg${d(latest.muscleMass, prev?.muscleMass)}`)
-    L.push('')
-  }
+  const ms = byDate(readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, []))
+  const body = ([['Weight', 'weight', ' kg'], ['Body fat', 'bodyFat', '%'], ['Muscle', 'muscleMass', ' kg']] as const)
+    .flatMap(([name, key, unit]) => {
+      const [last, before] = ms.filter(m => reading(m, key)).reverse()
+      if (!last) return []
+      const moved = before && ` (${signed(reading(last, key)! - reading(before, key)!)} since ${day(before.date)})`
+      return `- ${name}: ${reading(last, key)}${unit} on ${day(last.date)}${moved ?? ''}`
+    })
+  if (body.length > 0) L.push('## Body', ...body, '')
 
   // Medicines
   const meds = readJSON<Medicine[]>(KEYS.MEDICINES, []).filter(m => m.active)
+  const medTicks = (key: string) => readJSON<Ticks>(KEYS.medsDay(key), {})
   if (meds.length > 0) {
-    const winDays = readDayKeys<Record<string, boolean>>(DAY_PREFIXES.meds).filter(({ date }) => inWin(date))
-    const checks: Record<string, Record<string, boolean>> = {}
-    winDays.forEach(({ date, value }) => { checks[date] = value })
-    const days: string[] = []
-    for (let d = 6; d >= 0; d--) days.push(dateKey(subDays(today, d)))
-
     L.push('## Medicines')
     for (const m of meds) {
-      const a = adherence([m], key => checks[key] ?? {}, days, endKey)
-      const label = `${m.name}${m.dose ? ` ${m.dose}` : ''}: ${scheduleLabel(m.schedule)}`
-      L.push(a.due > 0
-        ? `- ${label}: ${a.done}/${a.due} taken`
-        : `- ${label}: as needed`)
+      const { done, due } = adherence([m], medTicks, week, today)
+      const taken =
+        m.schedule.kind === 'asNeeded' ? `taken on ${count(week.filter(key => medTicks(key)[m.id]).length, 'day')}`
+        : due > 0 ? `${done}/${due} taken`
+        : isDue(m, today) ? 'due today'
+        : 'not due this week'
+      L.push(`- ${m.name}${m.dose ? ` ${m.dose}` : ''} · ${scheduleLabel(m.schedule)}: ${taken}`)
     }
     L.push('')
   }
 
   // Skincare
-  const skin = readJSON<SkinStep[]>(KEYS.SKINCARE, []).filter(s => s.active)
-  if (skin.length > 0) {
-    const winDays = readDayKeys<Record<string, boolean>>(DAY_PREFIXES.skin).filter(({ date }) => inWin(date))
-    const checks: Record<string, Record<string, boolean>> = {}
-    winDays.forEach(({ date, value }) => { checks[date] = value })
-    const days: string[] = []
-    for (let d = 6; d >= 0; d--) days.push(dateKey(subDays(today, d)))
-
-    const totals = (['am', 'pm'] as const)
-      .map(routine => ({
-        routine,
-        ...adherence(skin.filter(s => s.routine === routine), key => checks[key] ?? {}, days, endKey),
-      }))
-      .filter(t => t.due > 0)
-
-    if (totals.length > 0) {
-      L.push('## Skincare')
-      totals.forEach(t => {
-        L.push(`- ${t.routine === 'am' ? 'Morning' : 'Night'} routine: ${t.done}/${t.due} steps completed`)
-      })
-      L.push('')
-    }
-  }
+  const skin = readJSON<SkinStep[]>(KEYS.SKINCARE, [])
+  const skinTicks = (key: string) => readJSON<Ticks>(KEYS.skinDay(key), {})
+  const routines = ([['Morning', 'am'], ['Night', 'pm']] as const).flatMap(([name, routine]) => {
+    const { done, due } = adherence(skin.filter(s => s.routine === routine), skinTicks, week, today)
+    return due > 0 ? `- ${name} routine: ${done}/${due} steps done` : []
+  })
+  if (routines.length > 0) L.push('## Skincare', ...routines, '')
 
   L.push('_Generated by Upkeep._')
   return L.join('\n')
-}
-
-/** How a portion was entered, for the export's `serving` column. */
-function servingLabel(foodId: string, servingId: string | undefined): string {
-  if (!servingId) return 'grams'
-  return foodById(foodId)?.servings.find(s => s.id === servingId)?.label ?? 'serving'
 }
 
 // One row per thing eaten, plus that day's totals and targets on every row,
