@@ -1,5 +1,5 @@
 import React from 'react'
-import type { LucideIcon } from 'lucide-react'
+import { Search, X, type LucideIcon } from 'lucide-react'
 
 // ─── Card ──────────────────────────────────────────────────────────────────
 
@@ -95,6 +95,55 @@ export function Btn({ children, variant = 'primary', onClick, disabled, classNam
     >
       {children}
     </button>
+  )
+}
+
+// ─── Field ─────────────────────────────────────────────────────────────────
+
+// 16px text, because an iPhone zooms the page into any smaller field.
+export const fieldClass =
+  'min-w-0 bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3.5 py-2.5 font-sans text-[16px] text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors'
+
+/** The label wraps its field, so tapping one focuses the other. */
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1.5 min-w-0">
+      <span className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">{label}</span>
+      {children}
+    </label>
+  )
+}
+
+// ─── SearchField ───────────────────────────────────────────────────────────
+
+export function SearchField({ value, onChange, placeholder, className = 'bg-panel-inset', ...rest }: {
+  value: string
+  onChange: (value: string) => void
+  placeholder: string
+  className?: string
+  'data-autofocus'?: boolean
+}) {
+  return (
+    <div className={`flex items-center gap-2 border border-[var(--color-panel-border)] rounded-card px-3 py-2.5 ${className}`}>
+      <Search size={15} strokeWidth={1.8} className="text-text-faint shrink-0" />
+      <input
+        {...rest}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder.replace('…', '')}
+        className="flex-1 min-w-0 bg-transparent border-none outline-none font-sans text-[16px] leading-[20px] text-text placeholder:text-text-faint"
+      />
+      {value && (
+        <button
+          onClick={() => onChange('')}
+          aria-label="Clear search"
+          className="relative after:absolute after:-inset-3 w-5 h-5 flex items-center justify-center rounded-full bg-transparent border-none cursor-pointer text-text-faint shrink-0"
+        >
+          <X size={12} strokeWidth={2} />
+        </button>
+      )}
+    </div>
   )
 }
 

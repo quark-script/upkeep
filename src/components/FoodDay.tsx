@@ -235,13 +235,14 @@ export function FoodDay({ date, isToday, label }: { date: string; isToday: boole
         <Plus size={12} strokeWidth={1.8} /> Add food
       </button>
 
-      <FoodSheet
-        open={open}
-        slot={sheetFor ?? undefined}
-        editing={editing}
-        onAdd={upsert}
-        onClose={() => { setOpen(false); setEditing(null); setSheetFor(null) }}
-      />
+      {open && (
+        <FoodSheet
+          slot={sheetFor ?? undefined}
+          editing={editing}
+          onAdd={upsert}
+          onClose={() => { setOpen(false); setEditing(null); setSheetFor(null) }}
+        />
+      )}
     </Card>
   )
 }

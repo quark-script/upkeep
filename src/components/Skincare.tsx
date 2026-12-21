@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { Sun, Moon, Plus, X, Pencil, Trash2 } from 'lucide-react'
+import { Sun, Moon, Plus, Pencil, Trash2 } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { todayKey } from '../lib/date'
 import { isDue, scheduleLabel } from '../lib/routines'
 import { ScheduleEditor } from './ScheduleEditor'
 import type { SkinStep, SkinRoutine, SkinKind } from '../lib/types'
-import { Card, Btn, Pill } from './ui'
+import { Card, Btn, Pill, Field, fieldClass } from './ui'
+import { Sheet } from './Sheet'
 
 const KINDS: SkinKind[] = ['cleanser', 'active', 'moisturiser', 'sunscreen', 'other']
 
@@ -31,109 +32,86 @@ function StepEditor({
   const [draft, setDraft] = useState<SkinStep>(step)
   const set = <K extends keyof SkinStep>(k: K, v: SkinStep[K]) => setDraft(d => ({ ...d, [k]: v }))
 
-  const field =
-    'w-full bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3.5 py-3 font-sans text-[15px] text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors'
-
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center">
-      <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card flex flex-col max-h-[88vh]">
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
-          <p className="font-serif text-[18px] font-medium text-text tracking-[-0.02em]">
-            {onDelete ? 'Edit step' : 'Add step'}
-          </p>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="w-7 h-7 flex items-center justify-center rounded-full bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer"
-          >
-            <X size={13} strokeWidth={2} className="text-text-dim" />
-          </button>
-        </div>
+    <Sheet title={onDelete ? 'Edit step' : 'Add step'} onClose={onClose}>
+      <div className="overflow-y-auto flex-1 px-5 pb-4 flex flex-col gap-4">
+        <Field label="Product">
+          <input
+            data-autofocus={onDelete ? undefined : true}
+            value={draft.label}
+            onChange={e => set('label', e.target.value)}
+            placeholder="e.g. Evening serum"
+            className={fieldClass}
+          />
+        </Field>
 
-        <div className="overflow-y-auto flex-1 px-5 pb-4 flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Product</label>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Brand">
             <input
-              autoFocus={!onDelete}
-              value={draft.label}
-              onChange={e => set('label', e.target.value)}
-              placeholder="e.g. Evening serum"
-              className={field}
+              value={draft.brand ?? ''}
+              onChange={e => set('brand', e.target.value)}
+              placeholder="Brand (optional)"
+              className={fieldClass}
             />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="flex flex-col gap-1.5">
-              <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Brand</label>
-              <input
-                value={draft.brand ?? ''}
-                onChange={e => set('brand', e.target.value)}
-                placeholder="Brand (optional)"
-                className={field}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Type</label>
-              <select
-                value={draft.kind ?? 'other'}
-                onChange={e => set('kind', e.target.value as SkinKind)}
-                className={`${field} capitalize`}
-              >
-                {KINDS.map(k => <option key={k} value={k}>{k}</option>)}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Routine</label>
-            <div className="grid grid-cols-2 gap-1.5">
-              {ROUTINES.map(r => (
-                <button
-                  key={r.key}
-                  onClick={() => set('routine', r.key)}
-                  className={[
-                    'flex items-center justify-center gap-1.5 py-2.5 rounded-card border font-sans text-[12px] font-semibold uppercase tracking-[0.04em] cursor-pointer transition-colors',
-                    draft.routine === r.key
-                      ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
-                      : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
-                  ].join(' ')}
-                >
-                  <r.Icon size={13} strokeWidth={1.8} /> {r.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <ScheduleEditor value={draft.schedule} onChange={s => set('schedule', s)} />
-
-          <div className="flex flex-col gap-1.5">
-            <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Note</label>
-            <input
-              value={draft.note ?? ''}
-              onChange={e => set('note', e.target.value)}
-              placeholder="e.g. wait a minute before the next step"
-              className={field}
-            />
-          </div>
-
-          {onDelete && (
-            <button
-              onClick={onDelete}
-              className="flex items-center justify-center gap-2 py-3 rounded-card bg-transparent border border-danger/40 text-danger font-sans text-[12px] font-semibold uppercase tracking-[0.06em] cursor-pointer"
+          </Field>
+          <Field label="Type">
+            <select
+              value={draft.kind ?? 'other'}
+              onChange={e => set('kind', e.target.value as SkinKind)}
+              className={`${fieldClass} capitalize`}
             >
-              <Trash2 size={13} strokeWidth={1.8} /> Delete
-            </button>
-          )}
+              {KINDS.map(k => <option key={k} value={k}>{k}</option>)}
+            </select>
+          </Field>
         </div>
 
-        <div className="px-5 pt-3 pb-7 shrink-0 border-t border-[var(--color-divider)]">
-          <Btn fullWidth disabled={!draft.label.trim()} onClick={() => onSave({ ...draft, label: draft.label.trim() })}>
-            Save
-          </Btn>
+        <div className="flex flex-col gap-1.5">
+          <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Routine</label>
+          <div className="grid grid-cols-2 gap-1.5">
+            {ROUTINES.map(r => (
+              <button
+                key={r.key}
+                onClick={() => set('routine', r.key)}
+                className={[
+                  'flex items-center justify-center gap-1.5 py-2.5 rounded-card border font-sans text-[12px] font-semibold uppercase tracking-[0.04em] cursor-pointer transition-colors',
+                  draft.routine === r.key
+                    ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
+                    : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
+                ].join(' ')}
+              >
+                <r.Icon size={13} strokeWidth={1.8} /> {r.label}
+              </button>
+            ))}
+          </div>
         </div>
+
+        <ScheduleEditor value={draft.schedule} onChange={s => set('schedule', s)} />
+
+        <Field label="Note">
+          <input
+            value={draft.note ?? ''}
+            onChange={e => set('note', e.target.value)}
+            placeholder="e.g. wait a minute before the next step"
+            className={fieldClass}
+          />
+        </Field>
+
+        {onDelete && (
+          <button
+            onClick={onDelete}
+            className="flex items-center justify-center gap-2 py-3 rounded-card bg-transparent border border-danger/40 text-danger font-sans text-[12px] font-semibold uppercase tracking-[0.06em] cursor-pointer"
+          >
+            <Trash2 size={13} strokeWidth={1.8} /> Delete
+          </button>
+        )}
       </div>
-    </div>
+
+      <div className="px-5 pt-3 pb-7 shrink-0 border-t border-[var(--color-divider)]">
+        <Btn fullWidth disabled={!draft.label.trim()} onClick={() => onSave({ ...draft, label: draft.label.trim() })}>
+          Save
+        </Btn>
+      </div>
+    </Sheet>
   )
 }
 

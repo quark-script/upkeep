@@ -7,7 +7,8 @@ import {
 import { format, formatDistanceToNowStrict } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS, PREFIX } from '../lib/storage'
-import { PageTitle, Card, Divider, Btn, SectionLabel } from '../components/ui'
+import { PageTitle, Card, Divider, SectionLabel } from '../components/ui'
+import { Sheet, Confirm } from '../components/Sheet'
 import { GitHubMark } from '../components/Navigation'
 import { reportToJSON, sessionsToCSV, measurementsToCSV, sleepToCSV, foodToCSV, buildWeeklyDigest } from '../lib/export'
 import { backupToJSON, markBackedUp, lastBackupAt, restoreBackup, type RestoreMode } from '../lib/backup'
@@ -58,78 +59,6 @@ function RowItem({
       </div>
       <ChevronRight size={14} strokeWidth={1.6} className="text-text-faint shrink-0" />
     </button>
-  )
-}
-
-// ─── Reset confirm modal ──────────────────────────────────────────────────────
-
-function ResetModal({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center px-4 pt-4 pb-24 md:p-4 md:items-center">
-      <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={onCancel} />
-      <div className="relative w-full max-w-sm bg-panel border border-[var(--color-panel-border)] rounded-card-lg shadow-card p-6">
-        <p className="font-serif text-[22px] font-medium text-text tracking-[-0.03em] mb-2">Reset all data?</p>
-        <p className="font-sans text-[13px] text-text-dim leading-[20px] mb-4">
-          This permanently deletes every session, measurement, sleep log, and food entry on this device. Cannot be undone. This device is signed out of cloud backup; the cloud copy is not affected.
-        </p>
-        <p className="font-sans text-[12px] text-warn leading-[18px] mb-6">
-          Download a backup first if there's any chance you'll want this data back.
-        </p>
-        <div className="flex gap-3">
-          <Btn variant="secondary" onClick={onCancel} className="flex-1">Cancel</Btn>
-          <button
-            onClick={onConfirm}
-            className="flex-1 flex items-center justify-center gap-2 px-[18px] py-3.5 rounded-card bg-danger text-accent-text font-sans font-semibold text-[13px] uppercase tracking-[0.04em] border-none cursor-pointer transition-all active:scale-[0.98]"
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// ─── Restore confirm modal ────────────────────────────────────────────────────
-
-function RestoreModal({
-  filename,
-  onChoose,
-  onCancel,
-}: {
-  filename: string
-  onChoose: (mode: RestoreMode) => void
-  onCancel: () => void
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center px-4 pt-4 pb-24 md:p-4 md:items-center">
-      <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={onCancel} />
-      <div className="relative w-full max-w-sm bg-panel border border-[var(--color-panel-border)] rounded-card-lg shadow-card p-6">
-        <p className="font-serif text-[22px] font-medium text-text tracking-[-0.03em] mb-1">Restore backup</p>
-        <p className="font-mono text-[11px] text-text-dim tracking-[0.02em] mb-5 truncate">{filename}</p>
-
-        <button
-          onClick={() => onChoose('merge')}
-          className="w-full text-left px-4 py-3.5 rounded-card bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer mb-2.5"
-        >
-          <p className="font-sans text-[14px] text-text font-medium">Merge</p>
-          <p className="font-sans text-[12px] text-text-dim leading-[17px] mt-0.5">
-            Keeps everything already here and adds only what's missing. Nothing is overwritten.
-          </p>
-        </button>
-
-        <button
-          onClick={() => onChoose('replace')}
-          className="w-full text-left px-4 py-3.5 rounded-card bg-transparent border border-danger/40 cursor-pointer mb-5"
-        >
-          <p className="font-sans text-[14px] text-danger font-medium">Replace everything</p>
-          <p className="font-sans text-[12px] text-text-dim leading-[17px] mt-0.5">
-            Wipes current data first, then restores the backup exactly as saved. If you're signed in, the cloud copy is replaced too.
-          </p>
-        </button>
-
-        <Btn variant="secondary" fullWidth onClick={onCancel}>Cancel</Btn>
-      </div>
-    </div>
   )
 }
 
@@ -196,6 +125,19 @@ export default function Settings() {
       setPending(null)
       toast({ message: err instanceof Error ? err.message : 'Restore failed.' })
     }
+  }
+
+  function handleRollBack(snap: SnapshotInfo) {
+    const ok = restoreSnapshot(snap.id)
+    setConfirmRestore(null)
+    if (!ok) { toast({ message: "That restore point couldn't be read." }); return }
+    // A rollback is "this is the truth now"; without this, sync would merge the
+    // newer cloud copy straight back in.
+    markThisDeviceAuthoritative()
+    // Migrations run at startup, so the app has to come back up to re-apply them
+    // against the restored data.
+    sessionStorage.setItem('upkeep:restore-note', 'Rolled back to the earlier version.')
+    window.location.reload()
   }
 
   async function handleDigest() {
@@ -471,54 +413,60 @@ export default function Settings() {
       </div>
 
       {confirmRestore && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center px-5">
-          <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={() => setConfirmRestore(null)} />
-          <div className="relative w-full max-w-sm bg-panel border border-[var(--color-panel-border)] rounded-card-lg shadow-card p-5">
-            <p className="font-serif text-[19px] text-text font-medium tracking-[-0.02em]">
-              Roll back to this point?
-            </p>
-            <p className="font-sans text-[13px] text-text-dim leading-[18px] mt-2">
-              Everything goes back to how it was on {format(confirmRestore.at, 'MMM d')}, before the
-              app reorganised your records. <span className="text-text">Anything you logged since
-              then is deleted.</span> Download a backup first if you're not sure.
-            </p>
-            <div className="flex gap-2 mt-4">
-              <Btn variant="secondary" onClick={() => setConfirmRestore(null)} className="flex-1">Cancel</Btn>
-              <Btn
-                onClick={() => {
-                  const ok = restoreSnapshot(confirmRestore.id)
-                  setConfirmRestore(null)
-                  if (!ok) { toast({ message: "That restore point couldn't be read." }); return }
-                  // A rollback is "this is the truth now"; without this, sync
-                  // would merge the newer cloud copy straight back in.
-                  markThisDeviceAuthoritative()
-                  // Migrations run at startup, so the app has to come back up to
-                  // re-apply them against the restored data.
-                  sessionStorage.setItem('upkeep:restore-note', 'Rolled back to the earlier version.')
-                  window.location.reload()
-                }}
-                className="flex-1"
-              >
-                Roll back
-              </Btn>
-            </div>
-          </div>
-        </div>
+        <Confirm
+          title="Roll back to this point?"
+          action="Roll back"
+          onConfirm={() => handleRollBack(confirmRestore)}
+          onClose={() => setConfirmRestore(null)}
+        >
+          Everything goes back to how it was on {format(confirmRestore.at, 'MMM d')}, before the
+          app reorganised your records. <span className="text-text">Anything you logged since
+          then is deleted.</span> Download a backup first if you're not sure.
+        </Confirm>
       )}
 
       {showReset && (
-        <ResetModal
+        <Confirm
+          title="Reset all data?"
+          action="Reset"
           onConfirm={() => void handleReset()}
-          onCancel={() => setShowReset(false)}
-        />
+          onClose={() => setShowReset(false)}
+        >
+          <p>
+            This permanently deletes every session, measurement, sleep log, and food entry on this
+            device. Cannot be undone. This device is signed out of cloud backup; the cloud copy is
+            not affected.
+          </p>
+          <p className="text-warn mt-3">
+            Download a backup first if there's any chance you'll want this data back.
+          </p>
+        </Confirm>
       )}
 
       {pending && (
-        <RestoreModal
-          filename={pending.name}
-          onChoose={handleRestore}
-          onCancel={() => setPending(null)}
-        />
+        <Sheet kicker={pending.name} title="Restore backup" onClose={() => setPending(null)}>
+          <div className="px-5 pb-7 flex flex-col gap-2.5">
+            <button
+              onClick={() => handleRestore('merge')}
+              className="w-full text-left px-4 py-3.5 rounded-card bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer"
+            >
+              <p className="font-sans text-[14px] text-text font-medium">Merge</p>
+              <p className="font-sans text-[12px] text-text-dim leading-[17px] mt-0.5">
+                Keeps everything already here and adds only what's missing. Nothing is overwritten.
+              </p>
+            </button>
+            <button
+              onClick={() => handleRestore('replace')}
+              className="w-full text-left px-4 py-3.5 rounded-card bg-transparent border border-danger/40 cursor-pointer"
+            >
+              <p className="font-sans text-[14px] text-danger font-medium">Replace everything</p>
+              <p className="font-sans text-[12px] text-text-dim leading-[17px] mt-0.5">
+                Wipes current data first, then restores the backup exactly as saved. If you're signed
+                in, the cloud copy is replaced too.
+              </p>
+            </button>
+          </div>
+        </Sheet>
       )}
     </>
   )

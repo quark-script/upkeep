@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Plus, X, Search,
+  ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Plus, Minus, X,
   RotateCcw, Eye, EyeOff, AlertTriangle,
 } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
@@ -15,7 +15,8 @@ import {
 import { overshooting, suggestedRange, stepFor } from '../lib/progression'
 import { useToast } from '../lib/toast'
 import type { Equipment, Exercise, LoadUnit, MuscleGroup, Session, WorkoutType } from '../lib/types'
-import { PageTitle, Card, Btn, Pill, Divider } from '../components/ui'
+import { PageTitle, Card, Btn, Pill, Divider, SearchField } from '../components/ui'
+import { Sheet } from '../components/Sheet'
 import { ExercisePicker } from '../components/ExercisePicker'
 
 const TYPES: WorkoutType[] = ['PUSH', 'PULL', 'LEGS']
@@ -46,7 +47,7 @@ function Stepper({ value, onChange, min, max, step = 1, suffix }: {
   return (
     <div className="flex items-center gap-2">
       <button className={btn} disabled={value <= min} onClick={() => onChange(+(value - step).toFixed(2))} aria-label="Decrease">
-        <X size={12} strokeWidth={2} className="rotate-45" />
+        <Minus size={12} strokeWidth={2} />
       </button>
       <span className="font-mono text-[15px] text-text font-medium min-w-[46px] text-center tabular-nums">
         {value}{suffix}
@@ -178,14 +179,15 @@ function DayPlanSection({ type, version, onChange }: {
         </div>
       )}
 
-      <ExercisePicker
-        open={picking}
-        type={type}
-        title={`Add to ${type.toLowerCase()} day`}
-        present={new Set(lifts.map(e => e.id))}
-        onPick={ex => { addToPlan(type, ex.id); setPicking(false); onChange() }}
-        onClose={() => setPicking(false)}
-      />
+      {picking && (
+        <ExercisePicker
+          type={type}
+          title={`Add to ${type.toLowerCase()} day`}
+          present={new Set(lifts.map(e => e.id))}
+          onPick={ex => { addToPlan(type, ex.id); setPicking(false); onChange() }}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </>
   )
 }
@@ -212,108 +214,98 @@ function ExerciseEditor({ ex, onClose, onChange }: {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center">
-      <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card flex flex-col max-h-[86vh]">
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
-          <p className="font-serif text-[18px] font-medium text-text tracking-[-0.02em] truncate pr-3">{ex.name}</p>
-          <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-full bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer shrink-0">
-            <X size={13} strokeWidth={2} className="text-text-dim" />
-          </button>
-        </div>
-
-        <div className="overflow-y-auto px-5 pb-7 divide-y divide-[var(--color-divider)]">
-          {ex.custom && (
-            <Field label="Name" hint="History follows the lift, not its name.">
-              <input
-                value={name}
-                onChange={e => setName(e.target.value)}
-                onBlur={() => { if (name.trim() && name !== ex.name) { renameCustom(ex.id, name); onChange() } }}
-                className="w-[150px] bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-2 font-sans text-[13px] text-text outline-none focus:border-accent transition-colors"
-              />
-            </Field>
-          )}
-
-          <Field label="Sets" onReset={prefs.defaultSets !== undefined ? () => reset('defaultSets') : undefined}>
-            <Stepper value={ex.defaultSets} min={1} max={10} onChange={v => update({ defaultSets: v })} />
-          </Field>
-
-          <Field
-            label="Rep range"
-            hint="More weight is offered after two sessions at the top of this range."
-            onReset={prefs.defaultReps !== undefined ? () => reset('defaultReps') : undefined}
-          >
+    <Sheet title={ex.name} onClose={onClose}>
+      <div className="overflow-y-auto px-5 pb-7 divide-y divide-[var(--color-divider)]">
+        {ex.custom && (
+          <Field label="Name" hint="History follows the lift, not its name.">
             <input
-              // Keyed on the value: an uncontrolled input keeps its old text
-              // after "Reset to default" clears the pref, so the field would
-              // still show the override it had just discarded.
-              key={ex.defaultReps}
-              defaultValue={ex.defaultReps}
-              onBlur={e => { const v = e.target.value.trim(); if (v && v !== ex.defaultReps) update({ defaultReps: v }) }}
-              placeholder="8–10"
-              className="w-[86px] bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-2 font-mono text-[13px] text-text text-center outline-none focus:border-accent transition-colors"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              onBlur={() => { if (name.trim() && name !== ex.name) { renameCustom(ex.id, name); onChange() } }}
+              className="w-[150px] bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-1.5 font-sans text-[16px] text-text outline-none focus:border-accent transition-colors"
             />
           </Field>
+        )}
 
-          <Field label="Measured in" onReset={prefs.unit !== undefined ? () => reset('unit') : undefined}>
-            <div className="flex rounded-card border border-[var(--color-panel-border)] overflow-hidden">
-              {UNITS.map(u => (
-                <button
-                  key={u.value}
-                  onClick={() => update({ unit: u.value })}
-                  className={`px-2.5 py-2 font-mono text-[11px] uppercase tracking-[0.04em] border-none cursor-pointer transition-colors ${
-                    unit === u.value ? 'bg-accent text-accent-text' : 'bg-panel-inset text-text-dim'
-                  }`}
-                >
-                  {u.label}
-                </button>
-              ))}
-            </div>
+        <Field label="Sets" onReset={prefs.defaultSets !== undefined ? () => reset('defaultSets') : undefined}>
+          <Stepper value={ex.defaultSets} min={1} max={10} onChange={v => update({ defaultSets: v })} />
+        </Field>
+
+        <Field
+          label="Rep range"
+          hint="More weight is offered after two sessions at the top of this range."
+          onReset={prefs.defaultReps !== undefined ? () => reset('defaultReps') : undefined}
+        >
+          <input
+            // Keyed on the value: an uncontrolled input keeps its old text
+            // after "Reset to default" clears the pref, so the field would
+            // still show the override it had just discarded.
+            key={ex.defaultReps}
+            defaultValue={ex.defaultReps}
+            onBlur={e => { const v = e.target.value.trim(); if (v && v !== ex.defaultReps) update({ defaultReps: v }) }}
+            placeholder="8–10"
+            className="w-[86px] bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-1.5 font-mono text-[16px] text-text text-center outline-none focus:border-accent transition-colors"
+          />
+        </Field>
+
+        <Field label="Measured in" onReset={prefs.unit !== undefined ? () => reset('unit') : undefined}>
+          <div className="flex rounded-card border border-[var(--color-panel-border)] overflow-hidden">
+            {UNITS.map(u => (
+              <button
+                key={u.value}
+                onClick={() => update({ unit: u.value })}
+                className={`px-2.5 py-2 font-mono text-[11px] uppercase tracking-[0.04em] border-none cursor-pointer transition-colors ${
+                  unit === u.value ? 'bg-accent text-accent-text' : 'bg-panel-inset text-text-dim'
+                }`}
+              >
+                {u.label}
+              </button>
+            ))}
+          </div>
+        </Field>
+
+        {unit !== 'time' && (
+          <Field
+            label="Load step"
+            hint={`How much to add when a bump is earned. Default ${derivedStep} kg.`}
+            onReset={prefs.step !== undefined ? () => reset('step') : undefined}
+          >
+            <Stepper
+              value={ex.step ?? derivedStep}
+              min={0.5} max={20} step={0.5} suffix=" kg"
+              onChange={v => update({ step: v })}
+            />
           </Field>
+        )}
 
-          {unit !== 'time' && (
-            <Field
-              label="Load step"
-              hint={`How much to add when a bump is earned. Default ${derivedStep} kg.`}
-              onReset={prefs.step !== undefined ? () => reset('step') : undefined}
-            >
-              <Stepper
-                value={ex.step ?? derivedStep}
-                min={0.5} max={20} step={0.5} suffix=" kg"
-                onChange={v => update({ step: v })}
-              />
-            </Field>
-          )}
+        <Field label="Muscles" hint="Drives the weekly balance chart." onReset={prefs.groups !== undefined ? () => reset('groups') : undefined}>
+          <div className="flex flex-wrap gap-1.5 justify-end max-w-[190px]">
+            {(Object.keys(MUSCLE_LABELS) as MuscleGroup[]).map(g => (
+              <button
+                key={g}
+                onClick={() => toggleGroup(g)}
+                className={`px-2 py-[3px] rounded-pill border font-mono text-[11px] uppercase tracking-[0.04em] font-medium cursor-pointer transition-colors ${
+                  groups.includes(g)
+                    ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
+                    : 'bg-transparent border-[var(--color-panel-border)] text-text-dim'
+                }`}
+              >
+                {MUSCLE_LABELS[g]}
+              </button>
+            ))}
+          </div>
+        </Field>
 
-          <Field label="Muscles" hint="Drives the weekly balance chart." onReset={prefs.groups !== undefined ? () => reset('groups') : undefined}>
-            <div className="flex flex-wrap gap-1.5 justify-end max-w-[190px]">
-              {(Object.keys(MUSCLE_LABELS) as MuscleGroup[]).map(g => (
-                <button
-                  key={g}
-                  onClick={() => toggleGroup(g)}
-                  className={`px-2 py-[3px] rounded-pill border font-mono text-[11px] uppercase tracking-[0.04em] font-medium cursor-pointer transition-colors ${
-                    groups.includes(g)
-                      ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
-                      : 'bg-transparent border-[var(--color-panel-border)] text-text-dim'
-                  }`}
-                >
-                  {MUSCLE_LABELS[g]}
-                </button>
-              ))}
-            </div>
-          </Field>
-
-          <Field label="Hidden" hint="Keeps it out of search. Past sessions still show it.">
-            <button
-              onClick={() => { prefs.hidden ? unhideExercise(ex.id) : hideExercise(ex.id); onChange(); onClose() }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-card bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer font-sans text-[12px] text-text-dim"
-            >
-              {prefs.hidden ? <><Eye size={13} strokeWidth={1.8} /> Unhide</> : <><EyeOff size={13} strokeWidth={1.8} /> Hide</>}
-            </button>
-          </Field>
-        </div>
+        <Field label="Hidden" hint="Keeps it out of search. Past sessions still show it.">
+          <button
+            onClick={() => { prefs.hidden ? unhideExercise(ex.id) : hideExercise(ex.id); onChange(); onClose() }}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-card bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer font-sans text-[12px] text-text-dim"
+          >
+            {prefs.hidden ? <><Eye size={13} strokeWidth={1.8} /> Unhide</> : <><EyeOff size={13} strokeWidth={1.8} /> Hide</>}
+          </button>
+        </Field>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -431,20 +423,7 @@ export default function ExerciseSettings() {
             All exercises · {library.length}{customCount > 0 ? ` · ${customCount} yours` : ''}
           </p>
 
-          <div className="flex items-center gap-2 bg-panel border border-[var(--color-panel-border)] rounded-card px-3 py-2.5 mb-2.5">
-            <Search size={15} strokeWidth={1.8} className="text-text-faint shrink-0" />
-            <input
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder="Search your library…"
-              className="flex-1 min-w-0 bg-transparent border-none outline-none font-sans text-[14px] text-text placeholder:text-text-faint"
-            />
-            {query && (
-              <button onClick={() => setQuery('')} aria-label="Clear search" className="w-5 h-5 flex items-center justify-center rounded-full bg-transparent border-none cursor-pointer text-text-faint shrink-0">
-                <X size={12} strokeWidth={2} />
-              </button>
-            )}
-          </div>
+          <SearchField value={query} onChange={setQuery} placeholder="Search your library…" className="bg-panel mb-2.5" />
 
           {grouped.length === 0 ? (
             <Card>

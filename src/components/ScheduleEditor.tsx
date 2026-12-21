@@ -80,7 +80,7 @@ export function ScheduleEditor({
                 onChange({ ...value, everyDays: isNaN(n) || n < 1 ? 1 : Math.min(n, 365) })
               }}
               inputMode="numeric"
-              className="w-[42px] bg-transparent border-none outline-none font-mono text-[15px] text-text"
+              className="w-[42px] bg-transparent border-none outline-none font-mono text-[16px] text-text"
             />
             <span className="font-mono text-[11px] text-text-faint">DAYS</span>
           </div>

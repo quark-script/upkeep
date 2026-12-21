@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { subDays } from 'date-fns'
-import { Pill as PillIcon, Plus, X, Pencil, Trash2 } from 'lucide-react'
+import { Pill as PillIcon, Plus, Pencil, Trash2 } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS, readJSON } from '../lib/storage'
 import { dateKey, parseKey, todayKey } from '../lib/date'
@@ -9,7 +9,8 @@ import {
 } from '../lib/routines'
 import { ScheduleEditor } from './ScheduleEditor'
 import type { Medicine, MedForm, DaySlot } from '../lib/types'
-import { Card, Btn, Pill } from './ui'
+import { Card, Btn, Pill, Field, fieldClass } from './ui'
+import { Sheet } from './Sheet'
 
 const FORMS: MedForm[] = ['tablet', 'capsule', 'sachet', 'drops', 'injection', 'other']
 
@@ -29,109 +30,86 @@ function MedEditor({
   const [draft, setDraft] = useState<Medicine>(med)
   const set = <K extends keyof Medicine>(k: K, v: Medicine[K]) => setDraft(d => ({ ...d, [k]: v }))
 
-  const field =
-    'w-full bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3.5 py-3 font-sans text-[15px] text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors'
-
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center">
-      <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card flex flex-col max-h-[88vh]">
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
-          <p className="font-serif text-[18px] font-medium text-text tracking-[-0.02em]">
-            {onDelete ? 'Edit medicine' : 'Add medicine'}
-          </p>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="w-7 h-7 flex items-center justify-center rounded-full bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer"
-          >
-            <X size={13} strokeWidth={2} className="text-text-dim" />
-          </button>
-        </div>
+    <Sheet title={onDelete ? 'Edit medicine' : 'Add medicine'} onClose={onClose}>
+      <div className="overflow-y-auto flex-1 px-5 pb-4 flex flex-col gap-4">
+        <Field label="Name">
+          <input
+            data-autofocus={onDelete ? undefined : true}
+            value={draft.name}
+            onChange={e => set('name', e.target.value)}
+            placeholder="Medication name"
+            className={fieldClass}
+          />
+        </Field>
 
-        <div className="overflow-y-auto flex-1 px-5 pb-4 flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Name</label>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Dose">
             <input
-              autoFocus={!onDelete}
-              value={draft.name}
-              onChange={e => set('name', e.target.value)}
-              placeholder="Medication name"
-              className={field}
+              value={draft.dose ?? ''}
+              onChange={e => set('dose', e.target.value)}
+              placeholder="Dose or strength"
+              className={fieldClass}
             />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="flex flex-col gap-1.5">
-              <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Dose</label>
-              <input
-                value={draft.dose ?? ''}
-                onChange={e => set('dose', e.target.value)}
-                placeholder="Dose or strength"
-                className={field}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Form</label>
-              <select
-                value={draft.form ?? 'tablet'}
-                onChange={e => set('form', e.target.value as MedForm)}
-                className={`${field} capitalize`}
-              >
-                {FORMS.map(f => <option key={f} value={f}>{f}</option>)}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">When</label>
-            <div className="grid grid-cols-5 gap-1.5">
-              {SLOT_ORDER.map(s => (
-                <button
-                  key={s}
-                  onClick={() => set('slot', s)}
-                  className={[
-                    'py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.02em] cursor-pointer transition-colors',
-                    draft.slot === s
-                      ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
-                      : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
-                  ].join(' ')}
-                >
-                  {SLOT_LABELS[s].slice(0, 4)}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <ScheduleEditor value={draft.schedule} onChange={s => set('schedule', s)} />
-
-          <div className="flex flex-col gap-1.5">
-            <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Note</label>
-            <input
-              value={draft.note ?? ''}
-              onChange={e => set('note', e.target.value)}
-              placeholder="e.g. with food"
-              className={field}
-            />
-          </div>
-
-          {onDelete && (
-            <button
-              onClick={onDelete}
-              className="flex items-center justify-center gap-2 py-3 rounded-card bg-transparent border border-danger/40 text-danger font-sans text-[12px] font-semibold uppercase tracking-[0.06em] cursor-pointer"
+          </Field>
+          <Field label="Form">
+            <select
+              value={draft.form ?? 'tablet'}
+              onChange={e => set('form', e.target.value as MedForm)}
+              className={`${fieldClass} capitalize`}
             >
-              <Trash2 size={13} strokeWidth={1.8} /> Delete
-            </button>
-          )}
+              {FORMS.map(f => <option key={f} value={f}>{f}</option>)}
+            </select>
+          </Field>
         </div>
 
-        <div className="px-5 pt-3 pb-7 shrink-0 border-t border-[var(--color-divider)]">
-          <Btn fullWidth disabled={!draft.name.trim()} onClick={() => onSave({ ...draft, name: draft.name.trim() })}>
-            Save
-          </Btn>
+        <div className="flex flex-col gap-1.5">
+          <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">When</label>
+          <div className="grid grid-cols-5 gap-1.5">
+            {SLOT_ORDER.map(s => (
+              <button
+                key={s}
+                onClick={() => set('slot', s)}
+                className={[
+                  'py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.02em] cursor-pointer transition-colors',
+                  draft.slot === s
+                    ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
+                    : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
+                ].join(' ')}
+              >
+                {SLOT_LABELS[s].slice(0, 4)}
+              </button>
+            ))}
+          </div>
         </div>
+
+        <ScheduleEditor value={draft.schedule} onChange={s => set('schedule', s)} />
+
+        <Field label="Note">
+          <input
+            value={draft.note ?? ''}
+            onChange={e => set('note', e.target.value)}
+            placeholder="e.g. with food"
+            className={fieldClass}
+          />
+        </Field>
+
+        {onDelete && (
+          <button
+            onClick={onDelete}
+            className="flex items-center justify-center gap-2 py-3 rounded-card bg-transparent border border-danger/40 text-danger font-sans text-[12px] font-semibold uppercase tracking-[0.06em] cursor-pointer"
+          >
+            <Trash2 size={13} strokeWidth={1.8} /> Delete
+          </button>
+        )}
       </div>
-    </div>
+
+      <div className="px-5 pt-3 pb-7 shrink-0 border-t border-[var(--color-divider)]">
+        <Btn fullWidth disabled={!draft.name.trim()} onClick={() => onSave({ ...draft, name: draft.name.trim() })}>
+          Save
+        </Btn>
+      </div>
+    </Sheet>
   )
 }
 

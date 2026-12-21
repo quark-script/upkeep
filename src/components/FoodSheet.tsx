@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Search, X, ChevronLeft, AlertTriangle } from 'lucide-react'
+import { Plus, Minus, ChevronLeft, AlertTriangle } from 'lucide-react'
 import {
   searchFoods, recentFoods, macrosFor, saveFood, userFoods, foodById,
   MEAL_SLOTS, SLOT_LABELS, slotForNow,
 } from '../lib/nutrition'
 import { searchOFF, offStatus } from '../lib/off'
 import type { Food, FoodEntry, Macros, MealSlot, Serving } from '../lib/types'
-import { Btn, Pill } from './ui'
+import { Btn, Pill, SearchField, fieldClass } from './ui'
+import { Sheet } from './Sheet'
 
 interface Props {
-  open: boolean
   /** Prefill for the slot selector; defaults to whatever suits the clock. */
   slot?: MealSlot
   /** Editing an existing entry rather than adding a new one. */
@@ -138,7 +138,7 @@ function QuantityStep({ food, initial, defaultSlot, onConfirm, onBack }: {
 
       <div className="flex items-center gap-3">
         <button className={stepBtn} disabled={qty <= step} onClick={() => setQuantity(qty - step)} aria-label="Less">
-          <X size={13} strokeWidth={2} className="rotate-45" />
+          <Minus size={13} strokeWidth={2} />
         </button>
         <input
           inputMode="decimal"
@@ -216,8 +216,6 @@ function CreateStep({ initialName, onCreated, onBack }: {
   // A hint, never a blocker: packaged labels genuinely disagree sometimes.
   const mismatch = macros.kcal > 0 && Math.abs(derived - macros.kcal) > Math.max(20, macros.kcal * 0.2)
 
-  const field = 'w-full bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3 py-2.5 font-sans text-[14px] text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors'
-
   const save = () => {
     const clean = name.trim()
     if (!clean) return
@@ -249,8 +247,8 @@ function CreateStep({ initialName, onCreated, onBack }: {
         <ChevronLeft size={12} strokeWidth={2} /> Back
       </button>
 
-      <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Food name" className={field} />
-      <input value={brand} onChange={e => setBrand(e.target.value)} placeholder="Brand (optional)" className={field} />
+      <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Food name" className={fieldClass} />
+      <input value={brand} onChange={e => setBrand(e.target.value)} placeholder="Brand (optional)" className={fieldClass} />
 
       <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mt-1">Per 100 g</p>
       <div className="grid grid-cols-4 gap-2">
@@ -261,7 +259,7 @@ function CreateStep({ initialName, onCreated, onBack }: {
               value={per100[k]}
               onChange={e => setPer100(p => ({ ...p, [k]: e.target.value }))}
               placeholder="0"
-              className="w-full bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2 py-2.5 font-mono text-[14px] text-text text-center outline-none focus:border-accent placeholder:text-text-faint transition-colors"
+              className="w-full bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2 py-2.5 font-mono text-[16px] text-text text-center outline-none focus:border-accent placeholder:text-text-faint transition-colors"
             />
             <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.06em] text-center mt-1">{k}</p>
           </div>
@@ -281,14 +279,14 @@ function CreateStep({ initialName, onCreated, onBack }: {
             value={s.label}
             onChange={e => setServings(v => v.map((x, n2) => (n2 === i ? { ...x, label: e.target.value } : x)))}
             placeholder="1 bowl"
-            className={`${field} flex-1`}
+            className={`${fieldClass} flex-1`}
           />
           <input
             inputMode="decimal"
             value={s.grams}
             onChange={e => setServings(v => v.map((x, n2) => (n2 === i ? { ...x, grams: e.target.value } : x)))}
             placeholder="150"
-            className={`${field} w-[84px] text-center font-mono`}
+            className={`${fieldClass} w-[84px] text-center`}
           />
         </div>
       ))}
@@ -309,14 +307,15 @@ function CreateStep({ initialName, onCreated, onBack }: {
 
 // ─── Sheet ───────────────────────────────────────────────────────────────────
 
-export function FoodSheet({ open, slot, editing, onAdd, onClose }: Props) {
+export function FoodSheet({ slot, editing, onAdd, onClose }: Props) {
   const [query, setQuery] = useState('')
-  const [picked, setPicked] = useState<Food | null>(null)
+  // Editing skips the search: the food is known, only the portion is in question.
+  const [picked, setPicked] = useState<Food | null>(() => (editing && foodById(editing.foodId)) ?? null)
   const [creating, setCreating] = useState(false)
   const [offResults, setOffResults] = useState<Food[]>([])
 
-  const local = useMemo(() => (open && query.trim() ? searchFoods(query) : []), [query, open])
-  const recent = useMemo(() => (open && !query.trim() ? recentFoods().slice(0, 12) : []), [query, open])
+  const local = useMemo(() => (query.trim() ? searchFoods(query) : []), [query])
+  const recent = useMemo(() => (query.trim() ? [] : recentFoods().slice(0, 12)), [query])
   const status = offStatus()
 
   // Tier 4 is additive and must never delay the local tiers: debounced, aborted
@@ -329,155 +328,122 @@ export function FoodSheet({ open, slot, editing, onAdd, onClose }: Props) {
     return () => { clearTimeout(t); ctrl.abort() }
   }, [query, local.length])
 
-  // Editing an existing entry skips the search step entirely: the food is
-  // already known, only the portion is in question.
-  useEffect(() => {
-    if (!open) { setQuery(''); setPicked(null); setCreating(false); setOffResults([]); return }
-    if (editing) setPicked(foodById(editing.foodId) ?? null)
-  }, [open, editing])
-
-  if (!open) return null
-
   const title = picked ? 'Portion' : creating ? 'New food' : editing ? 'Edit entry' : 'Add food'
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center">
-      <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card flex flex-col max-h-[86vh]">
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
-          <p className="font-serif text-[18px] font-medium text-text tracking-[-0.02em]">{title}</p>
-          <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-full bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer shrink-0">
-            <X size={13} strokeWidth={2} className="text-text-dim" />
-          </button>
-        </div>
+    <Sheet title={title} onClose={onClose}>
+      {picked ? (
+        <QuantityStep
+          food={picked}
+          defaultSlot={slot}
+          initial={editing && editing.foodId === picked.id ? editing : null}
+          onConfirm={entry => { onAdd(entry); onClose() }}
+          onBack={editing ? onClose : () => setPicked(null)}
+        />
+      ) : creating ? (
+        <CreateStep
+          initialName={query}
+          onCreated={f => { setCreating(false); setPicked(f) }}
+          onBack={() => setCreating(false)}
+        />
+      ) : (
+        <>
+          <div className="px-5 pb-3">
+            <SearchField data-autofocus value={query} onChange={setQuery} placeholder="Search foods…" />
+          </div>
 
-        {picked ? (
-          <QuantityStep
-            food={picked}
-            defaultSlot={slot}
-            initial={editing && editing.foodId === picked.id ? editing : null}
-            onConfirm={entry => { onAdd(entry); onClose() }}
-            onBack={editing ? onClose : () => setPicked(null)}
-          />
-        ) : creating ? (
-          <CreateStep
-            initialName={query}
-            onCreated={f => { setCreating(false); setPicked(f) }}
-            onBack={() => setCreating(false)}
-          />
-        ) : (
-          <>
-            <div className="px-5 pb-3">
-              <div className="flex items-center gap-2 bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3 py-2.5">
-                <Search size={15} strokeWidth={1.8} className="text-text-faint shrink-0" />
-                <input
-                  autoFocus
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  placeholder="Search foods…"
-                  className="flex-1 min-w-0 bg-transparent border-none outline-none font-sans text-[14px] text-text placeholder:text-text-faint"
-                />
-                {query && (
-                  <button onClick={() => setQuery('')} aria-label="Clear search" className="w-5 h-5 flex items-center justify-center rounded-full bg-transparent border-none cursor-pointer text-text-faint shrink-0">
-                    <X size={12} strokeWidth={2} />
-                  </button>
-                )}
-              </div>
-            </div>
+          <div className="overflow-y-auto px-3 pb-3 flex-1">
+            {!query.trim() && recent.length === 0 && (
+              <p className="text-center font-sans text-[13px] text-text-dim py-8 px-4 leading-[19px]">
+                Search for a food to log it. What you eat often will show up here
+                for one-tap logging.
+              </p>
+            )}
 
-            <div className="overflow-y-auto px-3 pb-3 flex-1">
-              {!query.trim() && recent.length === 0 && (
-                <p className="text-center font-sans text-[13px] text-text-dim py-8 px-4 leading-[19px]">
-                  Search for a food to log it. What you eat often will show up here
-                  for one-tap logging.
-                </p>
-              )}
-
-              {recent.length > 0 && (
-                <>
-                  <p className="font-mono text-[11px] text-text-faint uppercase tracking-[0.08em] px-2.5 pb-2">Recent</p>
-                  <div className="grid grid-cols-2 gap-2 px-1.5 pb-3">
-                    {recent.map(f => (
-                      <button
-                        key={f.id}
-                        onClick={() => setPicked(f)}
-                        className="px-3 py-2.5 rounded-card bg-panel-inset border border-[var(--color-panel-border)] text-left cursor-pointer hover:border-accent transition-colors"
-                      >
-                        <span className="font-sans text-[13px] text-text font-medium block truncate">{f.name}</span>
-                        <span className="font-mono text-[11px] text-text-dim block mt-0.5 truncate">
-                          {f.servings.find(s => s.id === f.defaultServingId)?.label ?? '100 g'}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {local.map(f => (
-                <button
-                  key={f.id}
-                  onClick={() => setPicked(f)}
-                  className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-card text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset transition-colors"
-                >
-                  <Plus size={14} strokeWidth={2} className="text-text-faint shrink-0" />
-                  <span className="flex-1 min-w-0">
-                    <span className="font-sans text-[14px] text-text font-medium block truncate">{f.name}</span>
-                    {f.brand && <span className="font-sans text-[11.5px] text-text-dim block truncate">{f.brand}</span>}
-                  </span>
-                  {f.needsReview && <Pill color="warn">CHECK</Pill>}
-                  {f.source === 'custom' && !f.needsReview && <Pill color="dim">YOURS</Pill>}
-                  <span className="font-mono text-[11px] text-text-dim tracking-[0.04em] shrink-0">
-                    {f.per100.kcal} kcal
-                  </span>
-                </button>
-              ))}
-
-              {query.trim().length > 0 && local.length === 0 && (
-                <p className="text-center font-sans text-[13px] text-text-dim py-6">
-                  {status === 'unsupported'
-                    ? 'Nothing matched. Create it below and it stays in your library.'
-                    : OFF_NOTES[status] || 'Nothing matched. Create it below and it stays in your library.'}
-                </p>
-              )}
-
-              {offResults.length > 0 && (
-                <>
-                  <p className="font-mono text-[11px] text-text-faint uppercase tracking-[0.08em] px-2.5 pt-3 pb-2">
-                    Packaged foods
-                  </p>
-                  {offResults.map(f => (
+            {recent.length > 0 && (
+              <>
+                <p className="font-mono text-[11px] text-text-faint uppercase tracking-[0.08em] px-2.5 pb-2">Recent</p>
+                <div className="grid grid-cols-2 gap-2 px-1.5 pb-3">
+                  {recent.map(f => (
                     <button
                       key={f.id}
                       onClick={() => setPicked(f)}
-                      className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-card text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset transition-colors"
+                      className="px-3 py-2.5 rounded-card bg-panel-inset border border-[var(--color-panel-border)] text-left cursor-pointer hover:border-accent transition-colors"
                     >
-                      <Plus size={14} strokeWidth={2} className="text-text-faint shrink-0" />
-                      <span className="flex-1 min-w-0">
-                        <span className="font-sans text-[14px] text-text font-medium block truncate">{f.name}</span>
-                        {f.brand && <span className="font-sans text-[11.5px] text-text-dim block truncate">{f.brand}</span>}
+                      <span className="font-sans text-[13px] text-text font-medium block truncate">{f.name}</span>
+                      <span className="font-mono text-[11px] text-text-dim block mt-0.5 truncate">
+                        {f.servings.find(s => s.id === f.defaultServingId)?.label ?? '100 g'}
                       </span>
-                      <Pill color="dim">OFF</Pill>
                     </button>
                   ))}
-                </>
-              )}
+                </div>
+              </>
+            )}
 
-              {query.trim().length >= 3 && local.length > 0 && offResults.length === 0 && status === 'offline' && (
-                <p className="font-sans text-[11.5px] text-text-faint leading-[16px] px-2.5 pt-3">
-                  {OFF_NOTES.offline}
+            {local.map(f => (
+              <button
+                key={f.id}
+                onClick={() => setPicked(f)}
+                className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-card text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset transition-colors"
+              >
+                <Plus size={14} strokeWidth={2} className="text-text-faint shrink-0" />
+                <span className="flex-1 min-w-0">
+                  <span className="font-sans text-[14px] text-text font-medium block truncate">{f.name}</span>
+                  {f.brand && <span className="font-sans text-[11.5px] text-text-dim block truncate">{f.brand}</span>}
+                </span>
+                {f.needsReview && <Pill color="warn">CHECK</Pill>}
+                {f.source === 'custom' && !f.needsReview && <Pill color="dim">YOURS</Pill>}
+                <span className="font-mono text-[11px] text-text-dim tracking-[0.04em] shrink-0">
+                  {f.per100.kcal} kcal
+                </span>
+              </button>
+            ))}
+
+            {query.trim().length > 0 && local.length === 0 && (
+              <p className="text-center font-sans text-[13px] text-text-dim py-6">
+                {status === 'unsupported'
+                  ? 'Nothing matched. Create it below and it stays in your library.'
+                  : OFF_NOTES[status] || 'Nothing matched. Create it below and it stays in your library.'}
+              </p>
+            )}
+
+            {offResults.length > 0 && (
+              <>
+                <p className="font-mono text-[11px] text-text-faint uppercase tracking-[0.08em] px-2.5 pt-3 pb-2">
+                  Packaged foods
                 </p>
-              )}
-            </div>
+                {offResults.map(f => (
+                  <button
+                    key={f.id}
+                    onClick={() => setPicked(f)}
+                    className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-card text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset transition-colors"
+                  >
+                    <Plus size={14} strokeWidth={2} className="text-text-faint shrink-0" />
+                    <span className="flex-1 min-w-0">
+                      <span className="font-sans text-[14px] text-text font-medium block truncate">{f.name}</span>
+                      {f.brand && <span className="font-sans text-[11.5px] text-text-dim block truncate">{f.brand}</span>}
+                    </span>
+                    <Pill color="dim">OFF</Pill>
+                  </button>
+                ))}
+              </>
+            )}
 
-            <button
-              onClick={() => setCreating(true)}
-              className="flex items-center justify-center gap-2 px-5 pt-4 pb-7 border-t border-[var(--color-divider)] bg-transparent border-x-0 border-b-0 font-sans text-[12px] text-text-dim uppercase tracking-[0.06em] font-medium cursor-pointer shrink-0"
-            >
-              <Plus size={13} strokeWidth={1.8} /> Create food
-            </button>
-          </>
-        )}
-      </div>
-    </div>
+            {query.trim().length >= 3 && local.length > 0 && offResults.length === 0 && status === 'offline' && (
+              <p className="font-sans text-[11.5px] text-text-faint leading-[16px] px-2.5 pt-3">
+                {OFF_NOTES.offline}
+              </p>
+            )}
+          </div>
+
+          <button
+            onClick={() => setCreating(true)}
+            className="flex items-center justify-center gap-2 px-5 pt-4 pb-7 border-t border-[var(--color-divider)] bg-transparent border-x-0 border-b-0 font-sans text-[12px] text-text-dim uppercase tracking-[0.06em] font-medium cursor-pointer shrink-0"
+          >
+            <Plus size={13} strokeWidth={1.8} /> Create food
+          </button>
+        </>
+      )}
+    </Sheet>
   )
 }

@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { format, subDays, eachDayOfInterval, startOfWeek } from 'date-fns'
-import { X, Scale } from 'lucide-react'
+import { Scale } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { dateKey, parseKey } from '../lib/date'
 import { calcStreak, dayTypeFor, TRAINING_DAYS_PER_WEEK } from '../lib/schedule'
 import type { Session, MeasurementEntry } from '../lib/types'
 import { Card, Stat, SectionLabel, PageTitle, Btn, Pill, Divider, EmptyState } from '../components/ui'
+import { Sheet } from '../components/Sheet'
 import { BodyStory, StrengthSection, MuscleBalance, NutritionSection } from '../components/Insights'
 
 // ─── Heatmap ─────────────────────────────────────────────────────────────────
@@ -168,7 +169,7 @@ function numField(label: string, unit: string, value: string, onChange: (v: stri
           step="0.1"
           value={value}
           onChange={e => onChange(e.target.value)}
-          className="flex-1 bg-transparent border-none outline-none font-mono text-[15px] text-text min-w-0"
+          className="flex-1 bg-transparent border-none outline-none font-mono text-[16px] text-text min-w-0"
           placeholder="–"
           inputMode="decimal"
         />
@@ -230,64 +231,51 @@ function LogModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center">
-      <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-lg bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card flex flex-col max-h-[90dvh]">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-4 shrink-0">
-          <p className="font-serif text-[20px] font-medium text-text tracking-[-0.03em]">Log measurements</p>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full flex items-center justify-center bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer"
-          >
-            <X size={14} strokeWidth={2} className="text-text-dim" />
-          </button>
+    <Sheet title="Log measurements" onClose={onClose}>
+      <Divider />
+
+      {/* Scrollable form */}
+      <div className="overflow-y-auto flex-1 px-5 py-4 flex flex-col gap-5">
+        {/* Date */}
+        <div className="flex flex-col gap-1.5">
+          <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]">Date</label>
+          <input
+            type="date"
+            value={form.date}
+            onChange={e => set('date')(e.target.value)}
+            className="bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3 py-2.5 font-mono text-[16px] text-text outline-none"
+          />
         </div>
-        <Divider />
 
-        {/* Scrollable form */}
-        <div className="overflow-y-auto flex-1 px-5 py-4 flex flex-col gap-5">
-          {/* Date */}
-          <div className="flex flex-col gap-1.5">
-            <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]">Date</label>
-            <input
-              type="date"
-              value={form.date}
-              onChange={e => set('date')(e.target.value)}
-              className="bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3 py-2.5 font-mono text-[15px] text-text outline-none"
-            />
-          </div>
-
-          {/* Body metrics */}
-          <div>
-            <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mb-3">Body</p>
-            <div className="grid grid-cols-3 gap-2.5">
-              {numField('Weight',  'kg', form.weight,     set('weight'))}
-              {numField('Body fat','%',  form.bodyFat,    set('bodyFat'))}
-              {numField('Muscle',  'kg', form.muscleMass, set('muscleMass'))}
-            </div>
-          </div>
-
-          {/* Tape */}
-          <div>
-            <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mb-3">Tape (inches)</p>
-            <div className="grid grid-cols-3 gap-2.5">
-              {numField('Chest',    '″', form.chest,    set('chest'))}
-              {numField('Shoulder', '″', form.shoulder, set('shoulder'))}
-              {numField('Bicep',    '″', form.biceps,   set('biceps'))}
-              {numField('Waist',    '″', form.waist,    set('waist'))}
-              {numField('Thigh',    '″', form.thigh,    set('thigh'))}
-              {numField('Calf',     '″', form.calf,     set('calf'))}
-            </div>
+        {/* Body metrics */}
+        <div>
+          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mb-3">Body</p>
+          <div className="grid grid-cols-3 gap-2.5">
+            {numField('Weight',  'kg', form.weight,     set('weight'))}
+            {numField('Body fat','%',  form.bodyFat,    set('bodyFat'))}
+            {numField('Muscle',  'kg', form.muscleMass, set('muscleMass'))}
           </div>
         </div>
 
-        <Divider />
-        <div className="px-5 pt-4 pb-8 md:py-4 shrink-0">
-          <Btn fullWidth onClick={handleSave}>Save measurements</Btn>
+        {/* Tape */}
+        <div>
+          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mb-3">Tape (inches)</p>
+          <div className="grid grid-cols-3 gap-2.5">
+            {numField('Chest',    '″', form.chest,    set('chest'))}
+            {numField('Shoulder', '″', form.shoulder, set('shoulder'))}
+            {numField('Bicep',    '″', form.biceps,   set('biceps'))}
+            {numField('Waist',    '″', form.waist,    set('waist'))}
+            {numField('Thigh',    '″', form.thigh,    set('thigh'))}
+            {numField('Calf',     '″', form.calf,     set('calf'))}
+          </div>
         </div>
       </div>
-    </div>
+
+      <Divider />
+      <div className="px-5 pt-4 pb-8 md:py-4 shrink-0">
+        <Btn fullWidth onClick={handleSave}>Save measurements</Btn>
+      </div>
+    </Sheet>
   )
 }
 

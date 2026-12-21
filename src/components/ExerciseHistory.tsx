@@ -1,9 +1,10 @@
 import { format } from 'date-fns'
-import { X, Trophy } from 'lucide-react'
+import { Trophy } from 'lucide-react'
 import { parseKey } from '../lib/date'
 import { bestE1RM, latestBodyWeightKg, logUnit, formatSet, topSet, isBetterSet } from '../lib/stats'
 import type { Session, ExerciseLog, LoadUnit, SetEntry } from '../lib/types'
 import { Divider } from './ui'
+import { Sheet } from './Sheet'
 
 interface Appearance {
   date: string
@@ -85,96 +86,77 @@ export function ExerciseHistorySheet({
     .reduce<SetEntry | null>((best, s) => (best == null || isBetterSet(s, best) ? s : best), null)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center">
-      <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card flex flex-col max-h-[82vh]">
-        <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3.5 shrink-0">
-          <div className="min-w-0">
-            <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.12em]">Lift history</p>
-            <p className="font-serif text-[20px] font-medium text-text tracking-[-0.03em] mt-0.5 leading-[24px]">
-              {name}
-            </p>
+    <Sheet kicker="Lift history" title={name} onClose={onClose}>
+      {appearances.length === 0 ? (
+        <p className="font-sans text-[13px] text-text-dim text-center px-6 pb-10 pt-4 leading-[19px]">
+          No completed sets logged yet. Finish a session with this lift and its history appears here.
+        </p>
+      ) : (
+        <>
+          <div className="px-5 pb-4 shrink-0">
+            <div className="grid grid-cols-3 gap-2.5 mb-3">
+              {[
+                { label: 'Sessions', value: String(appearances.length) },
+                {
+                  label: unit === 'time' ? 'Best hold' : 'Best set',
+                  value: heaviest ? formatSet(heaviest, unit) : '-',
+                },
+                {
+                  label: 'Est. 1RM',
+                  value: bestEver != null ? `${Math.round(bestEver)} kg` : '-',
+                },
+              ].map(s => (
+                <div key={s.label} className="bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-2.5">
+                  <p className="font-mono text-[9px] text-text-dim uppercase tracking-[0.06em]">{s.label}</p>
+                  <p className="font-mono text-[14px] text-text font-medium tracking-[-0.02em] mt-1 truncate">
+                    {s.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+            {series.length > 1 && <Sparkline data={series} />}
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="w-7 h-7 flex items-center justify-center rounded-full bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer shrink-0"
-          >
-            <X size={13} strokeWidth={2} className="text-text-dim" />
-          </button>
-        </div>
 
-        {appearances.length === 0 ? (
-          <p className="font-sans text-[13px] text-text-dim text-center px-6 pb-10 pt-4 leading-[19px]">
-            No completed sets logged yet. Finish a session with this lift and its history appears here.
-          </p>
-        ) : (
-          <>
-            <div className="px-5 pb-4 shrink-0">
-              <div className="grid grid-cols-3 gap-2.5 mb-3">
-                {[
-                  { label: 'Sessions', value: String(appearances.length) },
-                  {
-                    label: unit === 'time' ? 'Best hold' : 'Best set',
-                    value: heaviest ? formatSet(heaviest, unit) : '-',
-                  },
-                  {
-                    label: 'Est. 1RM',
-                    value: bestEver != null ? `${Math.round(bestEver)} kg` : '-',
-                  },
-                ].map(s => (
-                  <div key={s.label} className="bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-2.5">
-                    <p className="font-mono text-[9px] text-text-dim uppercase tracking-[0.06em]">{s.label}</p>
-                    <p className="font-mono text-[14px] text-text font-medium tracking-[-0.02em] mt-1 truncate">
-                      {s.value}
-                    </p>
-                  </div>
-                ))}
-              </div>
-              {series.length > 1 && <Sparkline data={series} />}
-            </div>
+          <Divider />
 
-            <Divider />
-
-            <div className="overflow-y-auto flex-1 pb-6">
-              {newestFirst.map((a, i) => {
-                const top = topSet(a.log)
-                const doneCount = a.log.sets.filter(st => st.done).length
-                return (
-                  <div key={`${a.date}-${i}`}>
-                    {i > 0 && <Divider />}
-                    <div className="flex items-center gap-3 px-5 py-3">
-                      <div className="w-[52px] shrink-0">
-                        <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.05em]">
-                          {format(parseKey(a.date), 'EEE')}
-                        </p>
-                        <p className="font-mono text-[13px] text-text tracking-[-0.02em]">
-                          {format(parseKey(a.date), 'd MMM')}
-                        </p>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-sans text-[13px] text-text font-medium flex items-center gap-1.5">
-                          {top ? formatSet(top, logUnit(a.log)) : '-'}
-                          {a.isPR && <Trophy size={12} strokeWidth={2} className="text-accent shrink-0" />}
-                        </p>
-                        <p className="font-mono text-[10px] text-text-dim tracking-[0.03em] mt-0.5">
-                          {doneCount} set{doneCount === 1 ? '' : 's'}
-                          {a.log.note ? ` · ${a.log.note}` : ''}
-                        </p>
-                      </div>
-                      {a.e1rm != null && (
-                        <span className="font-mono text-[12px] text-text-dim tracking-[-0.01em] shrink-0">
-                          {Math.round(a.e1rm)} kg
-                        </span>
-                      )}
+          <div className="overflow-y-auto flex-1 pb-6">
+            {newestFirst.map((a, i) => {
+              const top = topSet(a.log)
+              const doneCount = a.log.sets.filter(st => st.done).length
+              return (
+                <div key={`${a.date}-${i}`}>
+                  {i > 0 && <Divider />}
+                  <div className="flex items-center gap-3 px-5 py-3">
+                    <div className="w-[52px] shrink-0">
+                      <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.05em]">
+                        {format(parseKey(a.date), 'EEE')}
+                      </p>
+                      <p className="font-mono text-[13px] text-text tracking-[-0.02em]">
+                        {format(parseKey(a.date), 'd MMM')}
+                      </p>
                     </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-sans text-[13px] text-text font-medium flex items-center gap-1.5">
+                        {top ? formatSet(top, logUnit(a.log)) : '-'}
+                        {a.isPR && <Trophy size={12} strokeWidth={2} className="text-accent shrink-0" />}
+                      </p>
+                      <p className="font-mono text-[10px] text-text-dim tracking-[0.03em] mt-0.5">
+                        {doneCount} set{doneCount === 1 ? '' : 's'}
+                        {a.log.note ? ` · ${a.log.note}` : ''}
+                      </p>
+                    </div>
+                    {a.e1rm != null && (
+                      <span className="font-mono text-[12px] text-text-dim tracking-[-0.01em] shrink-0">
+                        {Math.round(a.e1rm)} kg
+                      </span>
+                    )}
                   </div>
-                )
-              })}
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+    </Sheet>
   )
 }

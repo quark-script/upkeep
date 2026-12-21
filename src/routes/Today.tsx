@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Moon, AlertTriangle, ArrowRight, Dumbbell, X, History as HistoryIcon, Settings, ChevronRight } from 'lucide-react'
+import { Moon, AlertTriangle, ArrowRight, Dumbbell, History as HistoryIcon, Settings, ChevronRight } from 'lucide-react'
 import {
   format, startOfWeek, eachDayOfInterval, endOfWeek,
   isSameDay, isAfter, isBefore, subDays,
@@ -17,6 +17,7 @@ import { sleepDurationH } from '../lib/sleep'
 import { useToast } from '../lib/toast'
 import type { Session, MeasurementEntry, SleepEntry, WorkoutType, Profile, FoodEntry } from '../lib/types'
 import { Card, Pill, Stat, SectionLabel, Divider, EmptyState } from '../components/ui'
+import { Sheet } from '../components/Sheet'
 import { InstallPrompt } from '../components/InstallPrompt'
 import { RoutineSummary } from '../components/RoutineSummary'
 
@@ -348,36 +349,27 @@ export default function Today() {
 
       {/* ── Day override modal ── */}
       {showChange && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center">
-          <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={() => setShowChange(false)} />
-          <div className="relative w-full max-w-sm bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card p-5 pb-7 md:pb-5">
-            <div className="flex items-center justify-between mb-4">
-              <p className="font-serif text-[18px] font-medium text-text tracking-[-0.02em]">Change today's session</p>
-              <button onClick={() => setShowChange(false)} className="w-7 h-7 flex items-center justify-center rounded-full bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer">
-                <X size={13} strokeWidth={2} className="text-text-dim" />
+        <Sheet title="Change today's session" onClose={() => setShowChange(false)}>
+          <div className="px-5 pb-7 flex flex-col gap-2">
+            {(['PUSH', 'PULL', 'LEGS', 'REST'] as const).map(type => (
+              <button
+                key={type}
+                onClick={() => { setDayOverride(type); setShowChange(false) }}
+                className={`w-full px-4 py-3 rounded-card text-left font-sans text-[14px] font-medium border cursor-pointer transition-colors ${dayType === type ? 'bg-[var(--color-accent-soft)] border-accent text-accent' : 'bg-panel-inset border-[var(--color-panel-border)] text-text'}`}
+              >
+                {type === 'REST' ? 'Rest day' : `${type} · ${type === 'PUSH' ? 'Chest · Shoulders · Triceps' : type === 'PULL' ? 'Back · Biceps · Traps' : 'Quads · Hamstrings · Calves'}`}
               </button>
-            </div>
-            <div className="flex flex-col gap-2">
-              {(['PUSH', 'PULL', 'LEGS', 'REST'] as const).map(type => (
-                <button
-                  key={type}
-                  onClick={() => { setDayOverride(type); setShowChange(false) }}
-                  className={`w-full px-4 py-3 rounded-card text-left font-sans text-[14px] font-medium border cursor-pointer transition-colors ${dayType === type ? 'bg-[var(--color-accent-soft)] border-accent text-accent' : 'bg-panel-inset border-[var(--color-panel-border)] text-text'}`}
-                >
-                  {type === 'REST' ? 'Rest day' : `${type} · ${type === 'PUSH' ? 'Chest · Shoulders · Triceps' : type === 'PULL' ? 'Back · Biceps · Traps' : 'Quads · Hamstrings · Calves'}`}
-                </button>
-              ))}
-              {dayOverride && (
-                <button
-                  onClick={() => { setDayOverride(null); setShowChange(false) }}
-                  className="w-full pt-2 text-center font-mono text-[11px] text-text-dim uppercase tracking-[0.06em] bg-transparent border-none cursor-pointer"
-                >
-                  Reset to default ({SPLIT[today.getDay()]})
-                </button>
-              )}
-            </div>
+            ))}
+            {dayOverride && (
+              <button
+                onClick={() => { setDayOverride(null); setShowChange(false) }}
+                className="w-full pt-2 text-center font-mono text-[11px] text-text-dim uppercase tracking-[0.06em] bg-transparent border-none cursor-pointer"
+              >
+                Reset to default ({SPLIT[today.getDay()]})
+              </button>
+            )}
           </div>
-        </div>
+        </Sheet>
       )}
     </div>
   )

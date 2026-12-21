@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ChevronLeft, Search, X, AlertTriangle, Trash2,
+  ChevronLeft, AlertTriangle, Trash2,
 } from 'lucide-react'
 import {
   targets, setTargets, clearTargets, userFoods, resolveFoods, saveFood, deleteFood,
@@ -9,7 +9,8 @@ import {
 } from '../lib/nutrition'
 import { useToast } from '../lib/toast'
 import type { Food, MacroTargets, Macros } from '../lib/types'
-import { PageTitle, Card, Btn, Pill, Divider } from '../components/ui'
+import { PageTitle, Card, Btn, Pill, Divider, SearchField, fieldClass } from '../components/ui'
+import { Sheet, Confirm } from '../components/Sheet'
 
 const TARGET_FIELDS: { key: keyof MacroTargets; label: string; unit: string }[] = [
   { key: 'kcal',    label: 'Calories', unit: 'kcal' },
@@ -74,7 +75,7 @@ function TargetEditor({ initial, onSaved }: {
                 onChange={e => setForm(current => ({ ...current, [key]: e.target.value }))}
                 placeholder="–"
                 aria-label={label}
-                className="w-[92px] bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-2 font-mono text-[15px] text-center text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors"
+                className="w-[92px] bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-2 font-mono text-[16px] text-center text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors"
               />
               <span className="font-mono text-[11px] text-text-faint uppercase w-[34px]">{unit}</span>
             </label>
@@ -113,8 +114,6 @@ function FoodEditor({ food, onSaved, onClose }: {
   const derived = macros.protein * 4 + macros.carbs * 4 + macros.fat * 9
   const mismatch = macros.kcal > 0 && Math.abs(derived - macros.kcal) > Math.max(20, macros.kcal * 0.2)
 
-  const field = 'w-full bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3 py-2.5 font-sans text-[14px] text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors'
-
   const save = () => {
     const patch = {
       name: name.trim() || food.name,
@@ -135,72 +134,62 @@ function FoodEditor({ food, onSaved, onClose }: {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center">
-      <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card flex flex-col max-h-[86vh]">
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
-          <p className="font-serif text-[18px] font-medium text-text tracking-[-0.02em] truncate pr-3">{food.name}</p>
-          <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-full bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer shrink-0">
-            <X size={13} strokeWidth={2} className="text-text-dim" />
-          </button>
-        </div>
+    <Sheet title={food.name} onClose={onClose}>
+      <div className="overflow-y-auto px-5 pb-7 flex flex-col gap-3">
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="Food name" className={fieldClass} />
 
-        <div className="overflow-y-auto px-5 pb-7 flex flex-col gap-3">
-          <input value={name} onChange={e => setName(e.target.value)} placeholder="Food name" className={field} />
-
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mt-1">Per 100 g</p>
-          <div className="grid grid-cols-4 gap-2">
-            {(['kcal', 'protein', 'carbs', 'fat'] as const).map(k => (
-              <div key={k}>
-                <input
-                  inputMode="decimal"
-                  value={per100[k]}
-                  onChange={e => setPer100(p => ({ ...p, [k]: e.target.value }))}
-                  className="w-full bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2 py-2.5 font-mono text-[14px] text-text text-center outline-none focus:border-accent transition-colors"
-                />
-                <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.06em] text-center mt-1">{k}</p>
-              </div>
-            ))}
-          </div>
-          {mismatch && (
-            <p className="flex items-start gap-1.5 font-sans text-[11.5px] text-warn leading-[15px]">
-              <AlertTriangle size={12} strokeWidth={1.8} className="shrink-0 mt-0.5" />
-              These work out to {Math.round(derived)} kcal. Save anyway if the label disagrees.
-            </p>
-          )}
-
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mt-1">Portions</p>
-          {servings.map((s, i) => (
-            <div key={s.id} className="flex gap-2">
-              <input
-                value={s.label}
-                onChange={e => setServings(v => v.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
-                className={`${field} flex-1`}
-              />
+        <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mt-1">Per 100 g</p>
+        <div className="grid grid-cols-4 gap-2">
+          {(['kcal', 'protein', 'carbs', 'fat'] as const).map(k => (
+            <div key={k}>
               <input
                 inputMode="decimal"
-                value={s.gramsRaw}
-                onChange={e => setServings(v => v.map((x, j) => (j === i ? { ...x, gramsRaw: e.target.value } : x)))}
-                className={`${field} w-[84px] text-center font-mono`}
+                value={per100[k]}
+                onChange={e => setPer100(p => ({ ...p, [k]: e.target.value }))}
+                className="w-full bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2 py-2.5 font-mono text-[16px] text-text text-center outline-none focus:border-accent transition-colors"
               />
+              <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.06em] text-center mt-1">{k}</p>
             </div>
           ))}
+        </div>
+        {mismatch && (
+          <p className="flex items-start gap-1.5 font-sans text-[11.5px] text-warn leading-[15px]">
+            <AlertTriangle size={12} strokeWidth={1.8} className="shrink-0 mt-0.5" />
+            These work out to {Math.round(derived)} kcal. Save anyway if the label disagrees.
+          </p>
+        )}
 
-          <div className="flex gap-2">
-            <Btn onClick={save} className="flex-1">Save food</Btn>
-            {food.source === 'seed' && hasFoodPrefs(food.id) && (
-              <Btn
-                variant="secondary"
-                onClick={() => { clearFoodPrefs(food.id); onSaved(); onClose() }}
-                className="flex-1"
-              >
-                Reset to default
-              </Btn>
-            )}
+        <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mt-1">Portions</p>
+        {servings.map((s, i) => (
+          <div key={s.id} className="flex gap-2">
+            <input
+              value={s.label}
+              onChange={e => setServings(v => v.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
+              className={`${fieldClass} flex-1`}
+            />
+            <input
+              inputMode="decimal"
+              value={s.gramsRaw}
+              onChange={e => setServings(v => v.map((x, j) => (j === i ? { ...x, gramsRaw: e.target.value } : x)))}
+              className={`${fieldClass} w-[84px] text-center`}
+            />
           </div>
+        ))}
+
+        <div className="flex gap-2">
+          <Btn onClick={save} className="flex-1">Save food</Btn>
+          {food.source === 'seed' && hasFoodPrefs(food.id) && (
+            <Btn
+              variant="secondary"
+              onClick={() => { clearFoodPrefs(food.id); onSaved(); onClose() }}
+              className="flex-1"
+            >
+              Reset to default
+            </Btn>
+          )}
         </div>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -281,52 +270,42 @@ export default function NutritionSettings() {
             Food library · {all.length}{mine.length > 0 ? ` · ${mine.length} yours` : ''}
           </p>
 
-          <>
-              <div className="flex items-center gap-2 bg-panel border border-[var(--color-panel-border)] rounded-card px-3 py-2.5 mb-2.5">
-                <Search size={15} strokeWidth={1.8} className="text-text-faint shrink-0" />
-                <input
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  placeholder="Search foods…"
-                  className="flex-1 min-w-0 bg-transparent border-none outline-none font-sans text-[14px] text-text placeholder:text-text-faint"
-                />
+          <SearchField value={query} onChange={setQuery} placeholder="Search foods…" className="bg-panel mb-2.5" />
+          <Card noPad>
+            {filtered.map((f, i) => (
+              <div key={f.id}>
+                {i > 0 && <Divider />}
+                <div className="flex items-center gap-2 pr-3">
+                  <button
+                    onClick={() => setEditing(f)}
+                    className="flex-1 min-w-0 flex items-center gap-3 px-4 py-3 text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset/50 transition-colors"
+                  >
+                    <span className="flex-1 min-w-0">
+                      <span className="font-sans text-[13.5px] text-text font-medium block truncate">{f.name}</span>
+                      <span className="font-mono text-[10.5px] text-text-dim block mt-0.5">
+                        {f.per100.kcal} kcal · {f.per100.protein} g P per 100 g
+                      </span>
+                    </span>
+                    {f.source === 'custom'
+                      ? <Pill color="dim">YOURS</Pill>
+                      : hasFoodPrefs(f.id) && <Pill color="accent">EDITED</Pill>}
+                  </button>
+                  {f.source === 'custom' && (
+                    <button
+                      onClick={() => setConfirmDelete(f)}
+                      aria-label={`Delete ${f.name}`}
+                      className="w-11 h-11 flex items-center justify-center rounded-card bg-transparent border-none cursor-pointer text-text-faint hover:text-danger transition-colors shrink-0"
+                    >
+                      <Trash2 size={14} strokeWidth={1.7} />
+                    </button>
+                  )}
+                </div>
               </div>
-              <Card noPad>
-                {filtered.map((f, i) => (
-                  <div key={f.id}>
-                    {i > 0 && <Divider />}
-                    <div className="flex items-center gap-2 pr-3">
-                      <button
-                        onClick={() => setEditing(f)}
-                        className="flex-1 min-w-0 flex items-center gap-3 px-4 py-3 text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset/50 transition-colors"
-                      >
-                        <span className="flex-1 min-w-0">
-                          <span className="font-sans text-[13.5px] text-text font-medium block truncate">{f.name}</span>
-                          <span className="font-mono text-[10.5px] text-text-dim block mt-0.5">
-                            {f.per100.kcal} kcal · {f.per100.protein} g P per 100 g
-                          </span>
-                        </span>
-                        {f.source === 'custom'
-                          ? <Pill color="dim">YOURS</Pill>
-                          : hasFoodPrefs(f.id) && <Pill color="accent">EDITED</Pill>}
-                      </button>
-                      {f.source === 'custom' && (
-                        <button
-                          onClick={() => setConfirmDelete(f)}
-                          aria-label={`Delete ${f.name}`}
-                          className="w-11 h-11 flex items-center justify-center rounded-card bg-transparent border-none cursor-pointer text-text-faint hover:text-danger transition-colors shrink-0"
-                        >
-                          <Trash2 size={14} strokeWidth={1.7} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {filtered.length === 0 && (
-                  <p className="font-sans text-[13px] text-text-dim text-center py-5">No matches.</p>
-                )}
-              </Card>
-            </>
+            ))}
+            {filtered.length === 0 && (
+              <p className="font-sans text-[13px] text-text-dim text-center py-5">No matches.</p>
+            )}
+          </Card>
         </div>
       </div>
 
@@ -335,32 +314,20 @@ export default function NutritionSettings() {
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center px-5">
-          <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={() => setConfirmDelete(null)} />
-          <div className="relative w-full max-w-sm bg-panel border border-[var(--color-panel-border)] rounded-card-lg shadow-card p-5">
-            <p className="font-serif text-[19px] text-text font-medium tracking-[-0.02em]">
-              Delete {confirmDelete.name}?
-            </p>
-            <p className="font-sans text-[13px] text-text-dim leading-[18px] mt-2">
-              Days you already logged it keep their entries and macros: each one stored its own
-              numbers at the time. You just won't find it in search any more.
-            </p>
-            <div className="flex gap-2 mt-4">
-              <Btn variant="secondary" onClick={() => setConfirmDelete(null)} className="flex-1">Cancel</Btn>
-              <Btn
-                onClick={() => {
-                  deleteFood(confirmDelete.id)
-                  toast({ message: `${confirmDelete.name} deleted` })
-                  setConfirmDelete(null)
-                  bump()
-                }}
-                className="flex-1"
-              >
-                Delete
-              </Btn>
-            </div>
-          </div>
-        </div>
+        <Confirm
+          title={`Delete ${confirmDelete.name}?`}
+          action="Delete"
+          onConfirm={() => {
+            deleteFood(confirmDelete.id)
+            toast({ message: `${confirmDelete.name} deleted` })
+            setConfirmDelete(null)
+            bump()
+          }}
+          onClose={() => setConfirmDelete(null)}
+        >
+          Days you already logged it keep their entries and macros: each one stored its own
+          numbers at the time. You just won't find it in search any more.
+        </Confirm>
       )}
     </>
   )

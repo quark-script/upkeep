@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Moon, Clock, Sunrise } from 'lucide-react'
 import { format, subDays, eachDayOfInterval } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
@@ -320,7 +319,7 @@ function SleepTracker({ date, isToday, label }: { date: string; isToday: boolean
                     const v = hhmmToFloat(e.target.value)
                     setStage(s.k, v ?? undefined)
                   }}
-                  className="flex-1 min-w-0 bg-transparent border-none outline-none font-mono text-[15px] text-text"
+                  className="flex-1 min-w-0 bg-transparent border-none outline-none font-mono text-[16px] text-text"
                 />
                 <button
                   onClick={() => setStage(s.k, nowFloat())}

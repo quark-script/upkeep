@@ -21,6 +21,7 @@ import type {
   Session, WorkoutType, LiveSet, LiveLog, WorkoutDraft, Exercise, LoadUnit,
 } from '../lib/types'
 import { Card, Pill, Btn, Divider } from '../components/ui'
+import { Confirm } from '../components/Sheet'
 import { DateStrip } from '../components/DateStrip'
 import { ExerciseHistorySheet } from '../components/ExerciseHistory'
 import { ExercisePicker } from '../components/ExercisePicker'
@@ -912,28 +913,17 @@ function WorkoutForDate({ date }: { date: string }) {
     <div className="pt-6 pb-8 flex flex-col gap-3.5">
       {/* ── Discard confirm modal ── */}
       {showDiscard && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center px-4 pt-4 pb-24 md:p-4 md:items-center">
-          <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" onClick={() => setShowDiscard(false)} />
-          <div className="relative w-full max-w-sm bg-panel border border-[var(--color-panel-border)] rounded-card-lg shadow-card p-6">
-            <p className="font-serif text-[22px] font-medium text-text tracking-[-0.03em] mb-2">
-              {editingId ? 'Discard changes?' : 'Discard session?'}
-            </p>
-            <p className="font-sans text-[13px] text-text-dim leading-[20px] mb-6">
-              {editingId
-                ? 'Your edits to this entry will be lost. The saved version stays as it was.'
-                : "Nothing will be saved. This session won't appear in your history."}
-            </p>
-            <div className="flex gap-3">
-              <Btn variant="secondary" onClick={() => setShowDiscard(false)} className="flex-1">Keep going</Btn>
-              <button
-                onClick={() => { clearDraft(); navigate('/today') }}
-                className="flex-1 flex items-center justify-center gap-2 px-[18px] py-3.5 rounded-card bg-danger text-accent-text font-sans font-semibold text-[13px] uppercase tracking-[0.04em] border-none cursor-pointer transition-all active:scale-[0.98]"
-              >
-                Discard
-              </button>
-            </div>
-          </div>
-        </div>
+        <Confirm
+          title={editingId ? 'Discard changes?' : 'Discard session?'}
+          action="Discard"
+          cancel="Keep going"
+          onConfirm={() => { clearDraft(); navigate('/today') }}
+          onClose={() => setShowDiscard(false)}
+        >
+          {editingId
+            ? 'Your edits to this entry will be lost. The saved version stays as it was.'
+            : "Nothing will be saved. This session won't appear in your history."}
+        </Confirm>
       )}
 
       {/* ── Lift history ── */}
@@ -947,14 +937,15 @@ function WorkoutForDate({ date }: { date: string }) {
         />
       )}
 
-      <ExercisePicker
-        open={showPicker}
-        type={type}
-        title={swapFor ? `Swap ${exerciseById(swapFor)?.name ?? 'exercise'}` : 'Add exercise'}
-        present={new Set(exercises.map(e => e.id))}
-        onPick={handlePick}
-        onClose={closePicker}
-      />
+      {showPicker && (
+        <ExercisePicker
+          type={type}
+          title={swapFor ? `Swap ${exerciseById(swapFor)?.name ?? 'exercise'}` : 'Add exercise'}
+          present={new Set(exercises.map(e => e.id))}
+          onPick={handlePick}
+          onClose={closePicker}
+        />
+      )}
 
       <DateStrip />
 
