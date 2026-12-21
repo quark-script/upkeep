@@ -1,6 +1,7 @@
+import { eachDayOfInterval, endOfMonth, endOfWeek, startOfMonth, startOfWeek } from 'date-fns'
 import { SPLIT } from './data'
 import { KEYS, readJSON } from './storage'
-import { dayBefore, parseKey } from './date'
+import { dateKey, dayBefore, parseKey } from './date'
 import type { DayType, WorkoutType, Session } from './types'
 
 // The planned day type for a date, honouring a manual override if one exists.
@@ -30,5 +31,21 @@ export function calcStreak(sessions: Session[], today: string): number {
   return streak
 }
 
-// How many training days the standard split schedules per week (rest excluded).
-export const TRAINING_DAYS_PER_WEEK = Object.values(SPLIT).filter(t => t !== 'REST').length
+const MONDAY = { weekStartsOn: 1 } as const
+
+function tally(sessions: Session[], start: Date, end: Date): string {
+  const [from, to] = [dateKey(start), dateKey(end)]
+  const done = sessions.filter(s => s.finishedAt !== null && s.date >= from && s.date <= to)
+  const planned = eachDayOfInterval({ start, end }).filter(d => dayTypeFor(dateKey(d)) !== 'REST')
+  return `${done.length}/${planned.length}`
+}
+
+/** Workouts done and planned in the week around a day, as "3/6". */
+export function weekTally(sessions: Session[], day: string): string {
+  return tally(sessions, startOfWeek(parseKey(day), MONDAY), endOfWeek(parseKey(day), MONDAY))
+}
+
+/** The same for the month. */
+export function monthTally(sessions: Session[], day: string): string {
+  return tally(sessions, startOfMonth(parseKey(day)), endOfMonth(parseKey(day)))
+}

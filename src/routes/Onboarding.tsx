@@ -2,37 +2,16 @@ import { useState } from 'react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { todayKey } from '../lib/date'
+import { BODY_FIELDS, TAPE_FIELDS, withReadings, type MeasureKey } from '../lib/measurements'
+import { toNumber } from '../lib/text'
 import { Btn } from '../components/ui'
+import { MeasureFields } from '../components/MeasureFields'
 import { initializeNewUserTracking } from '../lib/onboarding'
 import type { Profile, MeasurementEntry } from '../lib/types'
 
 // ─── Steps ────────────────────────────────────────────────────────────────────
 
 type Step = 'name' | 'baseline'
-
-function numInput(
-  label: string,
-  unit: string,
-  value: string,
-  onChange: (v: string) => void,
-) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]">{label}</label>
-      <div className="flex items-center gap-2 bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3.5 py-3">
-        <input
-          type="number"
-          step="0.1"
-          value={value}
-          onChange={e => onChange(e.target.value)}
-          inputMode="decimal"
-          className="flex-1 bg-transparent border-none outline-none font-mono text-[18px] text-text min-w-0"
-        />
-        <span className="font-mono text-[11px] text-text-faint uppercase shrink-0">{unit}</span>
-      </div>
-    </div>
-  )
-}
 
 // ─── Step 1: Name ────────────────────────────────────────────────────────────
 
@@ -71,44 +50,15 @@ function NameStep({ onNext }: { onNext: (name: string) => void }) {
 
 // ─── Step 2: Baseline ────────────────────────────────────────────────────────
 
-type BaselineForm = {
-  weight: string
-  bodyFat: string
-  muscleMass: string
-  chest: string
-  waist: string
-  thigh: string
-}
+const BASELINE_TAPE = TAPE_FIELDS.filter(f => ['chest', 'waist', 'thigh'].includes(f.key))
 
 function BaselineStep({ name, onDone }: { name: string; onDone: (m: MeasurementEntry | null) => void }) {
-  const [form, setForm] = useState<BaselineForm>({
-    weight: '', bodyFat: '', muscleMass: '',
-    chest: '', waist: '', thigh: '',
-  })
-  const set = (k: keyof BaselineForm) => (v: string) => setForm(f => ({ ...f, [k]: v }))
-
-  function buildEntry(): MeasurementEntry | null {
-    const w = parseFloat(form.weight)
-    if (isNaN(w) || w <= 0) return null
-    return {
-      // Local-tz key: toISOString() would file the baseline under the wrong day.
-      date: todayKey(),
-      weight:     w,
-      bodyFat:    parseFloat(form.bodyFat)    || 0,
-      muscleMass: parseFloat(form.muscleMass) || 0,
-      bmi: 0,
-      bmr: 0,
-      measurements: {
-        neck: 0, shoulder: 0,
-        chest:  parseFloat(form.chest)  || 0,
-        biceps: 0, forearm: 0,
-        upperAbdomen: 0, lowerAbdomen: 0,
-        waist:  parseFloat(form.waist)  || 0,
-        hips: 0,
-        thigh:  parseFloat(form.thigh)  || 0,
-        calf: 0,
-      },
-    }
+  const [typed, setTyped] = useState<Partial<Record<MeasureKey, string>>>({})
+  const values = Object.fromEntries(Object.entries(typed).map(([key, text]) => [key, toNumber(text) ?? 0]))
+  const measured = Object.values(values).some(v => v > 0)
+  const fields = {
+    text: (key: MeasureKey) => typed[key] ?? '',
+    onType: (key: MeasureKey, text: string) => setTyped(t => ({ ...t, [key]: text })),
   }
 
   return (
@@ -119,35 +69,18 @@ function BaselineStep({ name, onDone }: { name: string; onDone: (m: MeasurementE
           Starting point,<br />{name}.
         </h1>
         <p className="font-sans text-[14px] text-text-dim leading-[21px] mb-6">
-          Log your baseline measurements. Only weight is required. You can fill the rest in later.
+          Log what you know. Leave the rest blank and add it later.
         </p>
 
         <div className="flex flex-col gap-5">
-          <div>
-            <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mb-3">Body</p>
-            <div className="grid grid-cols-3 gap-2.5">
-              {numInput('Weight *', 'kg', form.weight, set('weight'))}
-              {numInput('Body fat', '%',  form.bodyFat, set('bodyFat'))}
-              {numInput('Muscle', 'kg',   form.muscleMass, set('muscleMass'))}
-            </div>
-          </div>
-
-          <div>
-            <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mb-3">Tape (inches)</p>
-            <div className="grid grid-cols-3 gap-2.5">
-              {numInput('Chest', '″',  form.chest, set('chest'))}
-              {numInput('Waist', '″',  form.waist, set('waist'))}
-              {numInput('Thigh', '″',  form.thigh, set('thigh'))}
-            </div>
-          </div>
+          <MeasureFields title="Body" fields={BODY_FIELDS} {...fields} />
+          <MeasureFields title="Tape · inches" fields={BASELINE_TAPE} {...fields} />
         </div>
       </div>
 
-      {(() => { const entry = buildEntry(); return (
-        <Btn fullWidth onClick={() => onDone(entry)}>
-          {entry ? 'Save and start' : 'Skip for now'}
-        </Btn>
-      )})()}
+      <Btn fullWidth onClick={() => onDone(measured ? withReadings(todayKey(), values) : null)}>
+        {measured ? 'Save and start' : 'Skip for now'}
+      </Btn>
     </div>
   )
 }

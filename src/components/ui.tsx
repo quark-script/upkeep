@@ -99,6 +99,35 @@ export function Btn({ children, variant = 'primary', onClick, disabled, classNam
   )
 }
 
+// ─── Tabs ──────────────────────────────────────────────────────────────────
+
+/** A row of choices with one of them on. */
+export function Tabs<T extends string>({ options, value, onChange }: {
+  options: { key: T; label: string }[]
+  value: T | undefined
+  onChange: (key: T) => void
+}) {
+  return (
+    <div className="flex gap-1.5">
+      {options.map(({ key, label }) => (
+        <button
+          key={key}
+          onClick={() => onChange(key)}
+          aria-pressed={key === value}
+          className={[
+            'flex-1 basis-0 min-w-0 py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.06em] cursor-pointer transition-colors',
+            key === value
+              ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
+              : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
+          ].join(' ')}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 // ─── Field ─────────────────────────────────────────────────────────────────
 
 // 16px text, because an iPhone zooms the page into any smaller field.
@@ -173,6 +202,28 @@ export function Stat({ label, value, unit, accent }: StatProps) {
         )}
       </span>
     </div>
+  )
+}
+
+// ─── Sparkline ─────────────────────────────────────────────────────────────
+
+/** A small line, oldest to newest, with the latest point marked. */
+export function Sparkline({ data, color = '#B0413E' }: { data: number[]; color?: string }) {
+  if (data.length < 2) return null
+  const W = 240, H = 56, PAD = 5
+  const min = Math.min(...data)
+  const span = Math.max(...data) - min
+  const pts = data.map((v, i) => [
+    PAD + (i / (data.length - 1)) * (W - PAD * 2),
+    span ? PAD + (1 - (v - min) / span) * (H - PAD * 2) : H / 2,
+  ])
+  const line = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="block w-full max-h-[90px]" aria-hidden>
+      <path d={`${line} V${H - PAD} H${PAD} Z`} fill={color} opacity={0.1} />
+      <path d={line} stroke={color} strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={pts.at(-1)![0]} cy={pts.at(-1)![1]} r={3} fill={color} />
+    </svg>
   )
 }
 

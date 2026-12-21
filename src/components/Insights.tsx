@@ -1,52 +1,21 @@
 import { useMemo } from 'react'
-import { format, startOfWeek } from 'date-fns'
-import { Trophy, Activity } from 'lucide-react'
+import { differenceInCalendarDays, format, startOfWeek } from 'date-fns'
+import { Apple, Trophy } from 'lucide-react'
 import { COMPOUND_IDS, MUSCLE_LABELS } from '../lib/data'
 import { exerciseById, resolveLibrary } from '../lib/library'
 import { lastDays, parseKey } from '../lib/date'
 import { useLogDate } from '../lib/dateContext'
+import { change, reading, readings, TAPE_FIELDS, type MeasureKey } from '../lib/measurements'
 import { KEYS, readJSON } from '../lib/storage'
 import { dayMacros, targets, isMigratedDay } from '../lib/nutrition'
 import {
   bestE1RM, exerciseName, finished, formatScore, latestBodyWeightKg, logUnit, prEvents, setVolume,
 } from '../lib/stats'
+import { count, signed } from '../lib/text'
 import type { Session, MeasurementEntry, Macros, MuscleGroup } from '../lib/types'
-import { Card, SectionLabel, Pill, Divider } from './ui'
-
-// ─── Shared ───────────────────────────────────────────────────────────────────
-
-function Spark({ data, color = '#B0413E' }: { data: number[]; color?: string }) {
-  if (data.length < 2) return <div className="h-[34px]" />
-  const W = 200, H = 34, PAD = 3
-  const min = Math.min(...data), max = Math.max(...data)
-  const span = max - min || 1
-  const pts = data.map((v, i) => {
-    const x = PAD + (i / (data.length - 1)) * (W - PAD * 2)
-    const y = PAD + (1 - (v - min) / span) * (H - PAD * 2)
-    return [x, y] as [number, number]
-  })
-  const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
-  const area = `${line} L${pts.at(-1)![0].toFixed(1)},${H - PAD} L${pts[0][0].toFixed(1)},${H - PAD} Z`
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 34, display: 'block' }}>
-      <path d={area} fill={color} opacity={0.1} />
-      <path d={line} stroke={color} strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx={pts.at(-1)![0]} cy={pts.at(-1)![1]} r={2.5} fill={color} />
-    </svg>
-  )
-}
+import { Card, SectionLabel, Pill, Divider, EmptyState, Sparkline } from './ui'
 
 // ─── Body transformation story ──────────────────────────────────────────────────
-
-type PartKey = keyof MeasurementEntry['measurements']
-const PARTS: { key: PartKey; label: string; waist?: boolean }[] = [
-  { key: 'chest',    label: 'Chest' },
-  { key: 'shoulder', label: 'Shoulders' },
-  { key: 'biceps',   label: 'Arms' },
-  { key: 'waist',    label: 'Waist', waist: true },
-  { key: 'thigh',    label: 'Legs' },
-  { key: 'calf',     label: 'Calves' },
-]
 
 // Fill style for a silhouette region given its change since baseline.
 function regionStyle(delta: number | null, waist = false): { fill: string; opacity: number } {
@@ -60,25 +29,17 @@ function regionStyle(delta: number | null, waist = false): { fill: string; opaci
 function deltaText(delta: number | null, waist = false): { text: string; cls: string } {
   if (delta == null) return { text: '–', cls: 'text-text-faint' }
   const good = waist ? delta < 0 : delta > 0
-  const sign = delta > 0 ? '+' : ''
   const cls = Math.abs(delta) < 0.05 ? 'text-text-dim' : good ? 'text-accent' : 'text-warn'
-  return { text: `${sign}${delta.toFixed(1)}″`, cls }
+  return { text: `${signed(delta)}″`, cls }
 }
 
+/** How each part has changed since it was first measured. Takes entries oldest first. */
 export function BodyStory({ ms }: { ms: MeasurementEntry[] }) {
-  const sorted = [...ms].sort((a, b) => a.date.localeCompare(b.date))
-  const base = sorted[0]
-  const latest = sorted.at(-1)!
-  const has2 = sorted.length > 1
-
-  const delta = (k: PartKey): number | null =>
-    has2 ? latest.measurements[k] - base.measurements[k] : null
-
-  const weeks = has2
-    ? Math.max(1, Math.round((parseKey(latest.date).getTime() - parseKey(base.date).getTime()) / (7 * 864e5)))
-    : 0
-  const muscleD = has2 ? latest.muscleMass - base.muscleMass : null
-  const fatD = has2 ? latest.bodyFat - base.bodyFat : null
+  const has2 = ms.length > 1
+  const delta = (key: MeasureKey) => change(readings(ms, key))
+  const weeks = Math.max(1, Math.round(differenceInCalendarDays(parseKey(ms.at(-1)!.date), parseKey(ms[0].date)) / 7))
+  const muscleD = delta('muscleMass')
+  const fatD = delta('bodyFat')
 
   const sty = {
     shoulder: regionStyle(delta('shoulder')),
@@ -96,23 +57,13 @@ export function BodyStory({ ms }: { ms: MeasurementEntry[] }) {
         <div>
           <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.12em]">Your transformation</p>
           <p className="font-serif text-[22px] text-text font-medium tracking-[-0.03em] mt-0.5">
-            {has2 ? `${weeks} ${weeks === 1 ? 'week' : 'weeks'} in.` : 'Your starting point.'}
+            {has2 ? `${count(weeks, 'week')} in.` : 'Your starting point.'}
           </p>
         </div>
-        {has2 && (
-          <div className="text-right font-mono text-[11px] leading-[16px]">
-            {muscleD != null && (
-              <p className={muscleD >= 0 ? 'text-accent' : 'text-warn'}>
-                ▲ {muscleD >= 0 ? '+' : ''}{muscleD.toFixed(1)}kg muscle
-              </p>
-            )}
-            {fatD != null && (
-              <p className={fatD <= 0 ? 'text-success' : 'text-warn'}>
-                ▼ {fatD > 0 ? '+' : ''}{fatD.toFixed(1)}% fat
-              </p>
-            )}
-          </div>
-        )}
+        <div className="text-right font-mono text-[11px] leading-[16px]">
+          {muscleD != null && <p className={muscleD >= 0 ? 'text-accent' : 'text-warn'}>{signed(muscleD)} kg muscle</p>}
+          {fatD != null && <p className={fatD <= 0 ? 'text-success' : 'text-warn'}>{signed(fatD)}% fat</p>}
+        </div>
       </div>
 
       <div className="flex gap-4 items-center">
@@ -144,18 +95,19 @@ export function BodyStory({ ms }: { ms: MeasurementEntry[] }) {
 
         {/* Per-part stats */}
         <div className="flex-1 flex flex-col gap-2">
-          {PARTS.map(p => {
+          {TAPE_FIELDS.map(p => {
+            const waist = p.key === 'waist'
             const d = delta(p.key)
-            const dt = deltaText(d, p.waist)
+            const dt = deltaText(d, waist)
             const mag = d == null ? 0 : Math.min(Math.abs(d) / 2.5, 1)
-            const good = d != null && (p.waist ? d < 0 : d > 0)
+            const good = d != null && (waist ? d < 0 : d > 0)
             return (
               <div key={p.key} className="flex items-center gap-2.5">
                 <span className="font-sans text-[12px] text-text-dim w-[64px] shrink-0">{p.label}</span>
                 <div className="flex-1 h-[6px] rounded-pill bg-panel-inset overflow-hidden">
                   <div
                     className="h-full rounded-pill"
-                    style={{ width: `${mag * 100}%`, background: good ? (p.waist ? '#9CB084' : '#B0413E') : '#D5A45F' }}
+                    style={{ width: `${mag * 100}%`, background: good ? (waist ? '#9CB084' : '#B0413E') : '#D5A45F' }}
                   />
                 </div>
                 <span className={`font-mono text-[12px] tracking-[-0.01em] w-[44px] text-right shrink-0 ${dt.cls}`}>
@@ -198,8 +150,6 @@ export function StrengthSection({ sessions }: { sessions: Session[] }) {
 
   const prs = prEvents(sessions).slice(-8).reverse()
 
-  if (lifts.length === 0 && prs.length === 0) return null
-
   return (
     <>
       {lifts.length > 0 && (
@@ -219,7 +169,7 @@ export function StrengthSection({ sessions }: { sessions: Session[] }) {
                     {Math.round(cur)}<span className="font-sans text-[11px] text-text-dim font-normal ml-0.5">KG</span>
                   </p>
                   <div className="mt-2">
-                    <Spark data={l.series.map(v => Math.round(v))} />
+                    <Sparkline data={l.series.map(v => Math.round(v))} />
                   </div>
                 </Card>
               )
@@ -257,10 +207,11 @@ export function StrengthSection({ sessions }: { sessions: Session[] }) {
 
       {lifts.length === 0 && prs.length === 0 && (
         <Card>
-          <div className="flex items-center gap-2 text-text-dim">
-            <Activity size={15} strokeWidth={1.7} />
-            <span className="font-sans text-[13px]">Log a few workouts to see strength trends.</span>
-          </div>
+          <EmptyState
+            icon={Trophy}
+            title="No strength trends yet."
+            sub="Finish a few workouts, and your best lifts and records show up here."
+          />
         </Card>
       )}
     </>
@@ -446,15 +397,25 @@ export function NutritionSection() {
   const t = useMemo(() => targets(), [])
 
   const weights = useMemo(() => {
-    const byDate = new Map(readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, []).map(m => [m.date, m.weight]))
+    const byDate = new Map(readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, []).map(m => [m.date, reading(m, 'weight')]))
     return days.map(d => byDate.get(d) ?? null)
   }, [days])
 
-  // Every hook above this line: the section hides itself on an empty log, and a
-  // conditional return before a useMemo would break on the first entry logged.
-  const logged = series.filter(m => !m.partial && (m.kcal > 0 || m.protein > 0))
+  // Today isn't over, so it only counts while there is nothing else to go by.
+  const full = series.filter(m => !m.partial && (m.kcal > 0 || m.protein > 0))
+  const logged = full.length > 1 ? full.filter(m => m !== series.at(-1)) : full
   const partialCount = series.filter(m => m.partial).length
-  if (logged.length === 0 && partialCount === 0) return null
+  if (full.length === 0 && partialCount === 0) {
+    return (
+      <Card>
+        <EmptyState
+          icon={Apple}
+          title="No food logged yet."
+          sub="Log a meal in Daily, and your averages show up here."
+        />
+      </Card>
+    )
+  }
 
   const avg = (pick: (m: Macros) => number) =>
     logged.length === 0 ? 0 : Math.round(logged.reduce((a, m) => a + pick(m), 0) / logged.length)
@@ -466,8 +427,8 @@ export function NutritionSection() {
   ]
 
   return (
-    <>
-      <SectionLabel right={`${logged.length} logged`}>Nutrition</SectionLabel>
+    <div>
+      <SectionLabel right={`${full.length} LOGGED`}>Nutrition</SectionLabel>
       <Card>
         <div className="flex items-baseline justify-between mb-1">
           <div>
@@ -521,6 +482,6 @@ export function NutritionSection() {
           ))}
         </div>
       </Card>
-    </>
+    </div>
   )
 }

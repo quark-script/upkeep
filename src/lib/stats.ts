@@ -1,4 +1,5 @@
 import { exerciseById } from './library'
+import { readings, type MeasureKey } from './measurements'
 import { KEYS, readJSON } from './storage'
 import type { Session, SetEntry, ExerciseLog, LoadUnit, MeasurementEntry } from './types'
 
@@ -29,21 +30,18 @@ export function finished(sessions: Session[]): Session[] {
 
 // ─── Body weight ─────────────────────────────────────────────────────────────
 
-// The most recent measurement, or null when none has been recorded.
-// Reads storage directly so every call site agrees without prop-drilling.
-function latestMeasurement(): MeasurementEntry | null {
-  const ms = readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
-  return [...ms].sort((a, b) => a.date.localeCompare(b.date)).at(-1) ?? null
-}
+// Read from storage directly, so every caller agrees without passing it around.
+const latest = (key: MeasureKey) =>
+  readings(readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, []), key).at(-1) ?? 0
 
-// Latest logged body weight, used to give bodyweight lifts a real load figure.
+/** The last weight logged, which gives bodyweight lifts a real load. 0 without one. */
 export function latestBodyWeightKg(): number {
-  return latestMeasurement()?.weight ?? 0
+  return latest('weight')
 }
 
-/** BMR from the most recent measurement, or 0 when none has been recorded. */
+/** The last BMR logged, or 0. */
 export function latestBmr(): number {
-  return latestMeasurement()?.bmr ?? 0
+  return latest('bmr')
 }
 
 // ─── Volume ──────────────────────────────────────────────────────────────────

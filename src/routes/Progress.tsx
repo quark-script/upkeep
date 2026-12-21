@@ -1,278 +1,187 @@
-import { useMemo, useState } from 'react'
-import { format, subDays, eachDayOfInterval, startOfWeek } from 'date-fns'
+import { Fragment, useMemo, useState } from 'react'
+import { addDays, format, startOfWeek, subWeeks } from 'date-fns'
 import { Scale } from 'lucide-react'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { dateKey, parseKey } from '../lib/date'
 import { useLogDate } from '../lib/dateContext'
-import { calcStreak, dayTypeFor, TRAINING_DAYS_PER_WEEK } from '../lib/schedule'
+import {
+  BODY_FIELDS, byDate, change, reading, readings, TAPE_FIELDS, withReadings, type MeasureKey,
+} from '../lib/measurements'
+import { calcStreak, dayTypeFor, monthTally, weekTally } from '../lib/schedule'
+import { finished } from '../lib/stats'
+import { signed, toNumber } from '../lib/text'
+import { useToast } from '../lib/toast'
 import type { Session, MeasurementEntry } from '../lib/types'
-import { Card, Stat, SectionLabel, PageTitle, Btn, Pill, Divider, EmptyState } from '../components/ui'
+import {
+  Card, Stat, SectionLabel, PageTitle, Btn, Pill, Divider, EmptyState, Field, fieldClass, Sparkline, Tabs,
+} from '../components/ui'
 import { Sheet } from '../components/Sheet'
+import { MeasureFields } from '../components/MeasureFields'
 import { BodyStory, StrengthSection, MuscleBalance, NutritionSection } from '../components/Insights'
 
-// ─── Heatmap ─────────────────────────────────────────────────────────────────
+// ─── Training calendar ───────────────────────────────────────────────────────
 
-type CellState = 'hit' | 'missed' | 'rest' | 'future' | 'today'
+const WEEKS = 26
 
-interface HeatmapCell {
-  date: Date
-  state: CellState
+type DayState = 'trained' | 'missed' | 'rest' | 'future'
+
+const DAY_COLORS: Record<DayState, string> = {
+  trained: 'bg-accent',
+  missed:  'bg-danger/30',
+  rest:    'bg-panel-inset',
+  future:  '',
 }
 
-function buildHeatmap(sessions: Session[], today: Date): HeatmapCell[] {
-  const start = subDays(today, 26 * 7 - 1)
+/** The last 26 weeks, Monday to Sunday, and what happened on each day. */
+function trainingWeeks(sessions: Session[], today: string) {
+  const done = finished(sessions)
+  const trained = new Set(done.map(s => s.date))
+  const first = done[0]?.date ?? today
+  const start = subWeeks(startOfWeek(parseKey(today), { weekStartsOn: 1 }), WEEKS - 1)
 
-  const sessionDates = new Set(sessions.filter(s => s.finishedAt).map(s => s.date))
+  // Training outranks the plan: a workout on a rest day still shows. Nothing was
+  // missed before the first workout, or today, which isn't over.
+  const stateOf = (key: string): DayState =>
+    trained.has(key) ? 'trained'
+      : key > today ? 'future'
+      : key < first || key === today || dayTypeFor(key) === 'REST' ? 'rest'
+      : 'missed'
 
-  return eachDayOfInterval({ start, end: today }).map(day => {
-    const d = new Date(day)
-    d.setHours(0, 0, 0, 0)
-    const isToday  = d.getTime() === today.getTime()
-    const dateStr  = dateKey(d)
-    const isRest   = dayTypeFor(dateStr) === 'REST'
-    const isFuture = d > today
-
-    // A logged session outranks the schedule: training on a day you'd marked
-    // as rest must still show up, not vanish into a grey cell.
-    let state: CellState
-    if (isToday)                           state = 'today'
-    else if (sessionDates.has(dateStr))    state = 'hit'
-    else if (isRest)                       state = 'rest'
-    else if (isFuture)                     state = 'future'
-    else                                   state = 'missed'
-
-    return { date: d, state }
-  })
+  return Array.from({ length: WEEKS }, (_, week) =>
+    Array.from({ length: 7 }, (_, day) => {
+      const date = addDays(start, week * 7 + day)
+      const key = dateKey(date)
+      return { date, key, state: stateOf(key) }
+    }))
 }
 
-const CELL_COLOR: Record<CellState, string> = {
-  hit:    '#B0413E',
-  today:  '#B0413E',
-  missed: 'rgba(176,65,62,0.45)',
-  rest:   '#1A1A1E',
-  future: '#1A1A1E',
-}
-
-function Heatmap({ cells }: { cells: HeatmapCell[] }) {
-  const weeks = useMemo(() => {
-    const w: HeatmapCell[][] = []
-    for (let i = 0; i < cells.length; i += 7) w.push(cells.slice(i, i + 7))
-    return w
-  }, [cells])
-
-  const monthLabels = useMemo(() => {
-    const labels: { i: number; label: string }[] = []
-    let lastMonth = -1
-    weeks.forEach((wk, i) => {
-      const m = wk[0]?.date.getMonth() ?? -1
-      if (m !== lastMonth) { labels.push({ i, label: format(wk[0].date, 'MMM') }); lastMonth = m }
-    })
-    return labels
-  }, [weeks])
-
-  const cols = weeks.length
-  const gridCols = `14px repeat(${cols}, minmax(0, 1fr))`
-
+function TrainingCalendar({ weeks, today }: { weeks: ReturnType<typeof trainingWeeks>; today: string }) {
+  const label = 'flex items-center font-mono text-[10px] text-text-dim uppercase tracking-[0.05em] whitespace-nowrap'
   return (
-    <div className="overflow-hidden w-full">
-      <div className="grid gap-[3px] mb-1" style={{ gridTemplateColumns: gridCols }}>
-        <div />
-        {weeks.map((_, i) => {
-          const m = monthLabels.find(ml => ml.i === i)
+    <div
+      className="grid grid-flow-col gap-[3px]"
+      style={{ gridTemplateRows: 'repeat(8, auto)', gridTemplateColumns: `14px repeat(${WEEKS}, minmax(0, 1fr))` }}
+    >
+      <span />
+      {['M', '', 'W', '', 'F', '', 'S'].map((d, i) => (
+        // No height of its own, or its row would be taller than the others.
+        <span key={i} className={`${label} h-0 self-center`}>{d}</span>
+      ))}
+      {weeks.map(week => (
+        <Fragment key={week[0].key}>
+          <span className={`${label} h-4`}>{week[0].date.getDate() <= 7 && format(week[0].date, 'MMM')}</span>
+          {week.map(day => (
+            <span
+              key={day.key}
+              className={`aspect-square rounded-[2px] ${DAY_COLORS[day.state]} ${day.key === today ? 'ring-1 ring-text' : ''}`}
+            />
+          ))}
+        </Fragment>
+      ))}
+    </div>
+  )
+}
+
+// ─── Body ────────────────────────────────────────────────────────────────────
+
+/** The latest reading, how far it has moved since the first, and its line. */
+function Trend({ label, unit, values, color }: { label: string; unit: string; values: number[]; color?: string }) {
+  const moved = change(values)
+  return (
+    <Card>
+      <div className="flex justify-between items-start gap-2 mb-2">
+        <Stat label={label} value={values.at(-1)?.toFixed(1) ?? '–'} unit={values.length > 0 ? unit : ''} />
+        {moved !== null && <Pill>{signed(moved)}</Pill>}
+      </div>
+      <Sparkline data={values} color={color} />
+    </Card>
+  )
+}
+
+/** The last three times the tape came out. */
+function TapeTable({ ms }: { ms: MeasurementEntry[] }) {
+  const taped = ms.filter(m => TAPE_FIELDS.some(f => reading(m, f.key))).slice(-3)
+  if (taped.length === 0) return null
+
+  const columns = { gridTemplateColumns: `1fr repeat(${taped.length}, 56px)` }
+  return (
+    <div>
+      <SectionLabel right="INCHES">Tape</SectionLabel>
+      <Card noPad>
+        <div className="grid px-3.5 py-2.5 font-mono text-[11px] text-text-dim uppercase tracking-[0.02em]" style={columns}>
+          <span>Site</span>
+          {taped.map(m => <span key={m.date} className="text-right">{format(parseKey(m.date), 'd MMM')}</span>)}
+        </div>
+        {TAPE_FIELDS.map(({ key, label }) => {
+          const moved = change(readings(taped, key)) ?? 0
+          const better = key === 'waist' ? moved < 0 : moved > 0
           return (
-            <div key={i} className="font-mono text-[10px] text-text-dim uppercase tracking-[0.05em] h-3">
-              {m ? m.label : ''}
+            <div key={key} className="grid px-3.5 py-3 items-baseline border-t border-[var(--color-divider)]" style={columns}>
+              <span className="font-serif text-[14px] text-text font-medium">{label}</span>
+              {taped.map((m, i) => (
+                <span
+                  key={m.date}
+                  className={`text-right font-mono text-[13px] tracking-[-0.02em] ${i < taped.length - 1 ? 'text-text-dim' : better ? 'text-accent font-semibold' : 'text-text'}`}
+                >
+                  {reading(m, key) ?? '–'}
+                </span>
+              ))}
             </div>
           )
         })}
-      </div>
-
-      {['S','M','T','W','T','F','S'].map((d, row) => (
-        <div key={row} className="grid gap-[3px] mb-[3px]" style={{ gridTemplateColumns: gridCols }}>
-          <div className="font-mono text-[10px] text-text-dim flex items-center">
-            {row % 2 === 1 ? d : ''}
-          </div>
-          {weeks.map((wk, i) => {
-            const c = wk[row]
-            if (!c) return <div key={i} />
-            const opacity = c.state === 'hit' ? 0.55 + ((c.date.getDate() * 7 + c.date.getMonth() * 13) % 100) / 100 * 0.45 : 1
-            return (
-              <div
-                key={i}
-                className="rounded-[2px]"
-                style={{
-                  aspectRatio: '1 / 1',
-                  background: CELL_COLOR[c.state],
-                  opacity,
-                  border: c.state === 'today' ? '1px solid #EDEAE3' : 'none',
-                }}
-              />
-            )
-          })}
-        </div>
-      ))}
+      </Card>
     </div>
   )
 }
 
-// ─── MiniChart ───────────────────────────────────────────────────────────────
-
-function MiniChart({ data, accent }: { data: number[]; accent?: boolean }) {
-  if (data.length < 2) return null
-  const W = 240, H = 60, PAD = 4
-  const min = Math.min(...data) - 0.5
-  const max = Math.max(...data) + 0.5
-  const pts = data.map((v, i) => {
-    const x = PAD + (i / (data.length - 1)) * (W - PAD * 2)
-    const y = PAD + (1 - (v - min) / (max - min)) * (H - PAD * 2)
-    return [x, y] as [number, number]
-  })
-  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0]},${p[1]}`).join(' ')
-  const areaPath = `${linePath} L${pts.at(-1)![0]},${H - PAD} L${pts[0][0]},${H - PAD} Z`
-  const color = accent ? '#B0413E' : '#EDEAE3'
-
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 60, display: 'block' }}>
-      <path d={areaPath} fill={color} opacity={0.08} />
-      <path d={linePath} stroke={color} strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      {pts.map((p, i) => (
-        <circle key={i} cx={p[0]} cy={p[1]} r={i === pts.length - 1 ? 3 : 1.5} fill={color} />
-      ))}
-    </svg>
-  )
-}
-
-// ─── Log Measurements Modal ───────────────────────────────────────────────────
-
-type MeasureForm = {
-  date: string
-  weight: string
-  bodyFat: string
-  muscleMass: string
-  chest: string
-  shoulder: string
-  biceps: string
-  waist: string
-  thigh: string
-  calf: string
-}
-
-function numField(label: string, unit: string, value: string, onChange: (v: string) => void) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]">{label}</label>
-      <div className="flex items-center gap-1.5 bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3 py-2.5">
-        <input
-          type="number"
-          step="0.1"
-          value={value}
-          onChange={e => onChange(e.target.value)}
-          className="flex-1 bg-transparent border-none outline-none font-mono text-[16px] text-text min-w-0"
-          placeholder="–"
-          inputMode="decimal"
-        />
-        <span className="font-mono text-[11px] text-text-faint uppercase shrink-0">{unit}</span>
-      </div>
-    </div>
-  )
-}
-
-function LogModal({
-  last,
-  onSave,
-  onClose,
-}: {
-  last?: MeasurementEntry
+/** Log measurements for a day, or correct what it already has. */
+function MeasureSheet({ ms, onSave, onDelete, onClose }: {
+  ms: MeasurementEntry[]
   onSave: (entry: MeasurementEntry) => void
+  onDelete: (entry: MeasurementEntry) => void
   onClose: () => void
 }) {
-  const today = format(new Date(), 'yyyy-MM-dd')
-  const [form, setForm] = useState<MeasureForm>({
-    date:       today,
-    weight:     last?.weight.toString() ?? '',
-    bodyFat:    last?.bodyFat.toString() ?? '',
-    muscleMass: last?.muscleMass.toString() ?? '',
-    chest:      last?.measurements.chest.toString() ?? '',
-    shoulder:   last?.measurements.shoulder.toString() ?? '',
-    biceps:     last?.measurements.biceps.toString() ?? '',
-    waist:      last?.measurements.waist.toString() ?? '',
-    thigh:      last?.measurements.thigh.toString() ?? '',
-    calf:       last?.measurements.calf.toString() ?? '',
-  })
+  const { today } = useLogDate()
+  const [date, setDate] = useState(today)
+  const [typed, setTyped] = useState<Partial<Record<MeasureKey, string>>>({})
+  const saved = ms.find(m => m.date === date)
 
-  const set = (k: keyof MeasureForm) => (v: string) => setForm(f => ({ ...f, [k]: v }))
-
-  function handleSave() {
-    const entry: MeasurementEntry = {
-      date:       form.date,
-      weight:     parseFloat(form.weight) || 0,
-      bodyFat:    parseFloat(form.bodyFat) || 0,
-      muscleMass: parseFloat(form.muscleMass) || 0,
-      bmi:        last?.bmi ?? 0,
-      bmr:        last?.bmr ?? 0,
-      measurements: {
-        neck:           last?.measurements.neck ?? 0,
-        shoulder:       parseFloat(form.shoulder) || 0,
-        chest:          parseFloat(form.chest) || 0,
-        biceps:         parseFloat(form.biceps) || 0,
-        forearm:        last?.measurements.forearm ?? 0,
-        upperAbdomen:   last?.measurements.upperAbdomen ?? 0,
-        lowerAbdomen:   last?.measurements.lowerAbdomen ?? 0,
-        waist:          parseFloat(form.waist) || 0,
-        hips:           last?.measurements.hips ?? 0,
-        thigh:          parseFloat(form.thigh) || 0,
-        calf:           parseFloat(form.calf) || 0,
-      },
-    }
-    onSave(entry)
-    onClose()
+  // What was typed, or what the day already has. Whatever is left blank wasn't
+  // measured, so last time's numbers are only hints, never saved again.
+  const text = (key: MeasureKey) => typed[key] ?? String((saved && reading(saved, key)) ?? '')
+  const values = Object.fromEntries(
+    [...BODY_FIELDS, ...TAPE_FIELDS].map(({ key }) => [key, toNumber(text(key)) ?? 0]),
+  )
+  const fields = {
+    text,
+    onType: (key: MeasureKey, value: string) => setTyped(t => ({ ...t, [key]: value })),
+    hint: (key: MeasureKey) => readings(ms, key).at(-1)?.toString(),
   }
 
   return (
     <Sheet title="Log measurements" onClose={onClose}>
       <Divider />
-
-      {/* Scrollable form */}
       <div className="overflow-y-auto flex-1 px-5 py-4 flex flex-col gap-5">
-        {/* Date */}
-        <div className="flex flex-col gap-1.5">
-          <label className="font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]">Date</label>
-          <input
-            type="date"
-            value={form.date}
-            onChange={e => set('date')(e.target.value)}
-            className="bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-3 py-2.5 font-mono text-[16px] text-text outline-none"
-          />
-        </div>
-
-        {/* Body metrics */}
-        <div>
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mb-3">Body</p>
-          <div className="grid grid-cols-3 gap-2.5">
-            {numField('Weight',  'kg', form.weight,     set('weight'))}
-            {numField('Body fat','%',  form.bodyFat,    set('bodyFat'))}
-            {numField('Muscle',  'kg', form.muscleMass, set('muscleMass'))}
-          </div>
-        </div>
-
-        {/* Tape */}
-        <div>
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mb-3">Tape (inches)</p>
-          <div className="grid grid-cols-3 gap-2.5">
-            {numField('Chest',    '″', form.chest,    set('chest'))}
-            {numField('Shoulder', '″', form.shoulder, set('shoulder'))}
-            {numField('Bicep',    '″', form.biceps,   set('biceps'))}
-            {numField('Waist',    '″', form.waist,    set('waist'))}
-            {numField('Thigh',    '″', form.thigh,    set('thigh'))}
-            {numField('Calf',     '″', form.calf,     set('calf'))}
-          </div>
-        </div>
+        <Field label="Date">
+          <input type="date" value={date} max={today} onChange={e => setDate(e.target.value)} className={fieldClass} />
+        </Field>
+        <MeasureFields title="Body" fields={BODY_FIELDS} {...fields} />
+        <MeasureFields title="Tape · inches" fields={TAPE_FIELDS} {...fields} />
+        <p className="font-sans text-[12px] text-text-dim leading-[17px]">
+          Leave blank what you didn't measure.
+        </p>
       </div>
-
       <Divider />
-      <div className="px-5 pt-4 pb-8 md:py-4 shrink-0">
-        <Btn fullWidth onClick={handleSave}>Save measurements</Btn>
+      <div className="px-5 pt-4 pb-8 md:py-4 shrink-0 flex gap-2">
+        {saved && <Btn variant="secondary" onClick={() => onDelete(saved)}>Delete</Btn>}
+        <Btn
+          className="flex-1"
+          disabled={!date || date > today || Object.values(values).every(v => v === 0)}
+          onClick={() => onSave(withReadings(date, values, saved))}
+        >
+          Save measurements
+        </Btn>
       </div>
     </Sheet>
   )
@@ -282,110 +191,65 @@ function LogModal({
 
 type Tab = 'training' | 'body' | 'food'
 
-const TABS: { key: Tab; label: string }[] = [
-  { key: 'training', label: 'Training' },
-  { key: 'body',     label: 'Body' },
-  { key: 'food',     label: 'Food' },
+const TABS: { key: Tab; label: string; kicker: string }[] = [
+  { key: 'training', label: 'Training', kicker: `Last ${WEEKS} weeks` },
+  { key: 'body',     label: 'Body',     kicker: 'Since you started' },
+  { key: 'food',     label: 'Food',     kicker: 'Last 30 days' },
 ]
 
 export default function Progress() {
-  const { today: todayStr } = useLogDate()
-  const today = parseKey(todayStr)
-  const [sessions]     = useLocalStorage<Session[]>(KEYS.SESSIONS, [])
+  const toast = useToast()
+  const { today } = useLogDate()
+  const [sessions] = useLocalStorage<Session[]>(KEYS.SESSIONS, [])
   const [measurements, setMeasurements] = useLocalStorage<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
-  const [showLog, setShowLog] = useState(false)
+  const [measuring, setMeasuring] = useState(false)
   const [tab, setTab] = useState<Tab>('training')
 
-  const cells   = useMemo(() => buildHeatmap(sessions, parseKey(todayStr)), [sessions, todayStr])
-  const hits    = cells.filter(c => c.state === 'hit' || c.state === 'today').length
-  const missed  = cells.filter(c => c.state === 'missed').length
+  const weeks  = useMemo(() => trainingWeeks(sessions, today), [sessions, today])
+  const days   = (state: DayState) => weeks.flat().filter(d => d.state === state).length
+  const streak = calcStreak(sessions, today)
+  const ms     = byDate(measurements)
 
-  // startOfWeek handles Sunday correctly; the hand-rolled version resolved to
-  // *next* Monday on Sundays and reported zero sessions for the week.
-  const weekStart = startOfWeek(today, { weekStartsOn: 1 })
-  const weekSessions = sessions.filter(s => s.finishedAt && parseKey(s.date) >= weekStart).length
+  const put = (entry: MeasurementEntry) =>
+    setMeasurements(prev => byDate([...prev.filter(m => m.date !== entry.date), entry]))
 
-  const monthSessions = sessions.filter(s => {
-    const d = parseKey(s.date)
-    return d.getMonth() === today.getMonth() && d.getFullYear() === today.getFullYear() && s.finishedAt
-  }).length
-
-  const streak = calcStreak(sessions, todayStr)
-  const monthTarget = TRAINING_DAYS_PER_WEEK * 4
-
-  const sortedMs  = [...measurements].sort((a, b) => a.date.localeCompare(b.date))
-  const latestMs  = sortedMs.at(-1)
-  const weightDelta = sortedMs.length > 1
-    ? (sortedMs.at(-1)!.weight - sortedMs[0].weight).toFixed(1)
-    : null
-
-  const tapeMonths = sortedMs.slice(-3).map(m => format(parseKey(m.date), 'MMM'))
-  const tape3      = sortedMs.slice(-3)
-
-  const TAPE_ROWS: { label: string; key: keyof MeasurementEntry['measurements']; waist?: boolean }[] = [
-    { label: 'Chest',    key: 'chest' },
-    { label: 'Shoulder', key: 'shoulder' },
-    { label: 'Bicep',    key: 'biceps' },
-    { label: 'Waist',    key: 'waist',  waist: true },
-    { label: 'Thigh',    key: 'thigh' },
-    { label: 'Calf',     key: 'calf' },
-  ]
-
-  function handleSaveMeasurement(entry: MeasurementEntry) {
-    setMeasurements(prev => {
-      const filtered = prev.filter(m => m.date !== entry.date)
-      return [...filtered, entry].sort((a, b) => a.date.localeCompare(b.date))
-    })
+  const remove = (entry: MeasurementEntry) => {
+    setMeasurements(prev => prev.filter(m => m.date !== entry.date))
+    setMeasuring(false)
+    toast({ message: 'Measurements deleted', actionLabel: 'Undo', onAction: () => put(entry) })
   }
 
   return (
     <>
       <div className="pt-6 pb-8 flex flex-col gap-5">
-        <PageTitle kicker="Last 26 weeks" title="Progress." />
+        <PageTitle kicker={TABS.find(t => t.key === tab)!.kicker} title="Progress." />
 
-        <div className="grid grid-cols-3 gap-1.5">
-          {TABS.map(t => (
-            <button
-              key={t.key}
-              onClick={() => setTab(t.key)}
-              className={[
-                'py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.06em] cursor-pointer transition-colors',
-                t.key === tab
-                  ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
-                  : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
-              ].join(' ')}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <Tabs options={TABS} value={tab} onChange={setTab} />
 
         {tab === 'training' && (
           <>
             {/* ── Streak stats + heatmap ── */}
             <Card>
               <div className="grid grid-cols-3 gap-3 mb-5">
-                <Stat label="Streak"   value={streak}              unit="DAYS" accent />
-                <Stat label="This wk"  value={`${weekSessions}/${TRAINING_DAYS_PER_WEEK}`} />
-                <Stat label="This mo"  value={`${monthSessions}/${monthTarget}`}           />
+                <Stat label="Streak"  value={streak} unit={streak === 1 ? 'DAY' : 'DAYS'} accent />
+                <Stat label="This wk" value={weekTally(sessions, today)} />
+                <Stat label="This mo" value={monthTally(sessions, today)} />
               </div>
 
-              <Heatmap cells={cells} />
+              <TrainingCalendar weeks={weeks} today={today} />
 
               <Divider className="mt-3.5 mb-3" />
               <div className="flex gap-4 font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]">
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-[2px] bg-accent inline-block" />
-                  Hit · {hits}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-[2px] inline-block" style={{ background: 'rgba(176,65,62,0.45)' }} />
-                  Missed · {missed}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-[2px] bg-[#1A1A1E] inline-block" />
-                  Rest
-                </span>
+                {[
+                  { state: 'trained', text: `Trained · ${days('trained')}` },
+                  { state: 'missed',  text: `Missed · ${days('missed')}` },
+                  { state: 'rest',    text: 'Rest' },
+                ].map(({ state, text }) => (
+                  <span key={state} className="flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-[2px] ${DAY_COLORS[state as DayState]}`} />
+                    {text}
+                  </span>
+                ))}
               </div>
             </Card>
 
@@ -399,127 +263,40 @@ export default function Progress() {
 
         {tab === 'food' && <NutritionSection />}
 
-        {tab === 'body' && (
+        {tab === 'body' && (ms.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={Scale}
+              title="No measurements yet."
+              sub="Log your first entry to start tracking weight and body composition."
+              action={<Btn onClick={() => setMeasuring(true)}>+ Log measurements</Btn>}
+            />
+          </Card>
+        ) : (
           <>
-            {/* ── Transformation hero ── */}
-            {measurements.length > 0 && <BodyStory ms={measurements} />}
+            <BodyStory ms={ms} />
 
-            {/* ── Body trends ── */}
-            <div>
-              <SectionLabel right={sortedMs.length > 1 ? `${format(parseKey(sortedMs[0].date), 'MMM')} → ${format(parseKey(sortedMs.at(-1)!.date), 'MMM')}` : ''}>
-                Body
-              </SectionLabel>
-              {measurements.length === 0 ? (
-                <Card>
-                  <EmptyState
-                    icon={Scale}
-                    title="No measurements yet."
-                    sub="Log your first entry to start tracking weight and body composition."
-                    action={<Btn onClick={() => setShowLog(true)}>+ Log measurements</Btn>}
-                  />
-                </Card>
-              ) : (
-                <div className="flex flex-col gap-2.5">
-                  <Card>
-                    <div className="flex justify-between items-start mb-2">
-                      <div>
-                        <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.12em]">Weight</p>
-                        <p className="font-mono text-[28px] text-text font-medium tracking-[-0.04em] mt-1">
-                          {latestMs?.weight.toFixed(1) ?? '–'}
-                          <span className="font-sans text-[12px] text-text-dim font-normal ml-1">KG</span>
-                        </p>
-                      </div>
-                      {weightDelta && (
-                        <Pill color={parseFloat(weightDelta) >= 0 ? 'success' : 'warn'}>
-                          {parseFloat(weightDelta) > 0 ? '+' : ''}{weightDelta} KG
-                        </Pill>
-                      )}
-                    </div>
-                    <MiniChart data={sortedMs.map(m => m.weight)} accent />
-                  </Card>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <Card>
-                      <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.12em]">Body fat</p>
-                      <p className="font-mono text-[22px] text-text font-medium tracking-[-0.02em] mt-1">
-                        {latestMs?.bodyFat.toFixed(1) ?? '–'}
-                        <span className="font-sans text-[11px] text-text-dim font-normal ml-0.5">%</span>
-                      </p>
-                      <div className="mt-2">
-                        <MiniChart data={sortedMs.map(m => m.bodyFat)} />
-                      </div>
-                    </Card>
-                    <Card>
-                      <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.12em]">Muscle</p>
-                      <p className="font-mono text-[22px] text-text font-medium tracking-[-0.02em] mt-1">
-                        {latestMs?.muscleMass.toFixed(1) ?? '–'}
-                        <span className="font-sans text-[11px] text-text-dim font-normal ml-0.5">KG</span>
-                      </p>
-                      <div className="mt-2">
-                        <MiniChart data={sortedMs.map(m => m.muscleMass)} accent />
-                      </div>
-                    </Card>
-                  </div>
-                </div>
-              )}
+            <div className="flex flex-col gap-2.5">
+              <Trend label="Weight" unit="KG" values={readings(ms, 'weight')} />
+              <div className="grid grid-cols-2 gap-2.5">
+                <Trend label="Body fat" unit="%" values={readings(ms, 'bodyFat')} color="#EDEAE3" />
+                <Trend label="Muscle" unit="KG" values={readings(ms, 'muscleMass')} />
+              </div>
             </div>
 
-            {/* ── Tape table ── */}
-            {tape3.length > 0 && (
-              <div>
-                <SectionLabel right={tapeMonths.join(' · ')}>Tape</SectionLabel>
-                <Card noPad>
-                  <div
-                    className="grid px-3.5 py-2.5 border-b border-[var(--color-divider)] font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]"
-                    style={{ gridTemplateColumns: '1fr auto auto auto', columnGap: 14 }}
-                  >
-                    <span>Site</span>
-                    {tapeMonths.map(m => <span key={m}>{m}</span>)}
-                    {tapeMonths.length < 3 && Array.from({ length: 3 - tapeMonths.length }).map((_, i) => <span key={i} />)}
-                  </div>
+            <TapeTable ms={ms} />
 
-                  {TAPE_ROWS.map(({ label, key, waist }, i) => {
-                    const vals = tape3.map(m => m.measurements[key])
-                    const delta = vals.length > 1 ? vals.at(-1)! - vals[0] : 0
-                    const positive = waist ? delta < 0 : delta > 0
-
-                    return (
-                      <div
-                        key={key}
-                        className={`grid px-3.5 py-3 items-baseline ${i < TAPE_ROWS.length - 1 ? 'border-b border-[var(--color-divider)]' : ''}`}
-                        style={{ gridTemplateColumns: '1fr auto auto auto', columnGap: 14 }}
-                      >
-                        <span className="font-serif text-[14px] text-text font-medium">{label}</span>
-                        {tape3.map((m, mi) => (
-                          <span
-                            key={mi}
-                            className={`font-mono text-[13px] tracking-[-0.02em] ${mi === tape3.length - 1 ? (positive ? 'text-accent font-semibold' : 'text-text') : 'text-text-dim'}`}
-                          >
-                            {m.measurements[key]}″
-                          </span>
-                        ))}
-                        {tape3.length < 3 && Array.from({ length: 3 - tape3.length }).map((_, j) => (
-                          <span key={j} className="text-text-faint font-mono text-[13px]">–</span>
-                        ))}
-                      </div>
-                    )
-                  })}
-                </Card>
-              </div>
-            )}
-
-            {measurements.length > 0 && (
-              <Btn fullWidth onClick={() => setShowLog(true)}>+ Log new measurements</Btn>
-            )}
+            <Btn fullWidth onClick={() => setMeasuring(true)}>+ Log new measurements</Btn>
           </>
-        )}
+        ))}
       </div>
 
-      {showLog && (
-        <LogModal
-          last={latestMs}
-          onSave={handleSaveMeasurement}
-          onClose={() => setShowLog(false)}
+      {measuring && (
+        <MeasureSheet
+          ms={ms}
+          onSave={entry => { if (put(entry)) setMeasuring(false) }}
+          onDelete={remove}
+          onClose={() => setMeasuring(false)}
         />
       )}
     </>

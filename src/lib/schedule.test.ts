@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { calcStreak } from './schedule'
+import { calcStreak, monthTally, weekTally } from './schedule'
 import { KEYS, writeJSON } from './storage'
 import { memoryStorage } from './__fixtures__/memoryStorage'
 import type { Session } from './types'
@@ -27,5 +27,20 @@ describe('the training streak', () => {
     expect(calcStreak(trained(4, 5, 7), '2026-03-07')).toBe(1)
     writeJSON(KEYS.dayOverride('2026-03-06'), 'REST')
     expect(calcStreak(trained(4, 5, 7), '2026-03-07')).toBe(3)
+  })
+})
+
+describe('workouts done and planned', () => {
+  beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()))
+
+  it('counts Monday to Sunday, and the days of the month', () => {
+    // March 2026 has 31 days, five of them Sundays.
+    expect(weekTally(trained(1, 2, 3), '2026-03-04')).toBe('2/6')
+    expect(monthTally(trained(1, 2, 3), '2026-03-04')).toBe('3/26')
+  })
+
+  it('leaves out a day changed to rest', () => {
+    writeJSON(KEYS.dayOverride('2026-03-05'), 'REST')
+    expect(weekTally(trained(2, 3), '2026-03-04')).toBe('2/5')
   })
 })

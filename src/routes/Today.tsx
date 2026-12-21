@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Moon, AlertTriangle, ArrowRight, Dumbbell, History as HistoryIcon, Settings as SettingsIcon, ChevronRight } from 'lucide-react'
-import { format, startOfWeek, eachDayOfInterval, endOfWeek, isAfter, isBefore } from 'date-fns'
+import { format, startOfWeek, eachDayOfInterval, endOfWeek } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { dateKey, dayBefore, parseKey } from '../lib/date'
@@ -9,8 +9,9 @@ import { doneSets, unfinishedDraft } from '../lib/draft'
 import { useClock, useLogDate } from '../lib/dateContext'
 import { SPLIT, DAY_MUSCLES } from '../lib/data'
 import { planFor } from '../lib/library'
+import { readings } from '../lib/measurements'
 import { targets } from '../lib/nutrition'
-import { calcStreak, dayTypeFor, TRAINING_DAYS_PER_WEEK } from '../lib/schedule'
+import { calcStreak, dayTypeFor, weekTally } from '../lib/schedule'
 import { stalledLift } from '../lib/progression'
 import { finished, formatSet, sessionMinutes, sessionVolume } from '../lib/stats'
 import { startWorkout } from '../lib/workout'
@@ -73,17 +74,13 @@ export default function Today() {
   const openWorkout = (date: string) => { setActiveDate(date); navigate('/workout') }
   const start = (type: WorkoutType) => { if (startWorkout(todayStr, type, sessions)) openWorkout(todayStr) }
 
-  const latestMeasure = [...measurements].sort((a, b) => b.date.localeCompare(a.date))[0]
-  const bodyWeight    = latestMeasure?.weight
+  const bodyWeight = readings(measurements, 'weight').at(-1)
 
   const streak = calcStreak(sessions, todayStr)
 
-  const weekStart       = startOfWeek(today, { weekStartsOn: 1 })
-  const weekDays        = eachDayOfInterval({ start: weekStart, end: endOfWeek(today, { weekStartsOn: 1 }) })
-  const weekSessionCount = sessions.filter(s => {
-    const d = parseKey(s.date)
-    return !isBefore(d, weekStart) && !isAfter(d, today) && s.finishedAt
-  }).length
+  const weekDays = eachDayOfInterval({
+    start: startOfWeek(today, { weekStartsOn: 1 }), end: endOfWeek(today, { weekStartsOn: 1 }),
+  })
 
   // Summed from the hook's own value, so the tiles follow a log without a reload.
   const eatenToday = foodToday.reduce(
@@ -228,7 +225,7 @@ export default function Today() {
         <Card>
           <div className="grid grid-cols-2 gap-x-4 gap-y-5">
             <Stat label="Body weight" value={bodyWeight != null ? bodyWeight.toFixed(1) : '–'} unit={bodyWeight != null ? 'KG' : ''} />
-            <Stat label="This week"   value={`${weekSessionCount}/${TRAINING_DAYS_PER_WEEK}`} unit="sessions" />
+            <Stat label="This week"   value={weekTally(sessions, todayStr)} unit="sessions" />
             <Stat
               label="Calories"
               value={eatenToday.kcal}

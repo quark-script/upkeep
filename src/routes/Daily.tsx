@@ -9,7 +9,7 @@ import {
 import { useClock, useLogDate } from '../lib/dateContext'
 import { dayBefore, lastDays, parseKey } from '../lib/date'
 import type { Settings, SleepEntry } from '../lib/types'
-import { Card, PageTitle, Divider } from '../components/ui'
+import { Card, PageTitle, Divider, Tabs } from '../components/ui'
 import { DateStrip } from '../components/DateStrip'
 import { MedicinesCard } from '../components/Medicines'
 import { SkincareCard } from '../components/Skincare'
@@ -372,22 +372,7 @@ export default function Daily() {
       <PageTitle kicker={format(date, 'EEE · MMM d')} title="Daily." />
       <DateStrip />
 
-      <div className="grid grid-cols-4 gap-1.5">
-        {SECTIONS.map(s => (
-          <button
-            key={s.key}
-            onClick={() => { setSection(s.key); setLastSection(s.key) }}
-            className={[
-              'py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.06em] cursor-pointer transition-colors',
-              s.key === section
-                ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
-                : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
-            ].join(' ')}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
+      <Tabs options={SECTIONS} value={section} onChange={key => { setSection(key); setLastSection(key) }} />
 
       {section === 'food'  && <FoodDay key={`f-${activeDate}`} date={activeDate} isToday={isToday} label={label} />}
       {section === 'sleep' && <SleepTracker     key={`s-${activeDate}`} date={activeDate} isToday={isToday} label={label} />}

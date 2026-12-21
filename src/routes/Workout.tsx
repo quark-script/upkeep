@@ -18,8 +18,8 @@ import {
   changeType, editSession, newWorkout, nextLift, resumeDraft, sessionsBefore, startWorkout, toSession,
 } from '../lib/workout'
 import { useToast } from '../lib/toast'
-import type { Exercise, LiveSet, Session, StoredDraft, WorkoutDraft, WorkoutType } from '../lib/types'
-import { Card, Btn, fieldClass } from '../components/ui'
+import type { Exercise, LiveSet, Session, StoredDraft, WorkoutDraft } from '../lib/types'
+import { Card, Btn, fieldClass, Tabs } from '../components/ui'
 import { Confirm } from '../components/Sheet'
 import { DateStrip } from '../components/DateStrip'
 import { ExerciseCard } from '../components/ExerciseCard'
@@ -27,7 +27,7 @@ import { ExerciseHistorySheet } from '../components/ExerciseHistory'
 import { ExercisePicker } from '../components/ExercisePicker'
 import { WorkoutSummary } from '../components/WorkoutSummary'
 
-const TYPES: WorkoutType[] = ['PUSH', 'PULL', 'LEGS']
+const TYPES = (['PUSH', 'PULL', 'LEGS'] as const).map(key => ({ key, label: key }))
 
 const quietButton =
   'w-full py-2.5 bg-transparent border-none font-sans text-[12px] text-text-dim uppercase tracking-[0.06em] cursor-pointer flex items-center justify-center gap-1.5'
@@ -76,7 +76,7 @@ function WorkoutForDate({ date, onFinish }: { date: string; onFinish: (s: Sessio
             {type.toLowerCase()} day
           </h1>
         </div>
-        <TypePicker value={type} onChange={setType} />
+        <Tabs options={TYPES} value={type} onChange={setType} />
         <Card>
           <p className="font-sans text-[14px] text-text-dim leading-[22px]">{DAY_MUSCLES[type]}</p>
           <p className="font-mono text-[11px] text-text-faint mt-2 tracking-[0.04em]">
@@ -127,13 +127,11 @@ function WorkoutForDate({ date, onFinish }: { date: string; onFinish: (s: Sessio
     <div className="pt-6 pb-8 flex flex-col gap-3.5">
       <DateStrip />
       {saved.length > 1 && !draft && (
-        <div className="flex gap-1.5">
-          {saved.map(s => (
-            <Choice key={s.id} on={s === session} onClick={() => setPicked(s.id)}>
-              {s.type} · {format(s.startedAt, 'h:mm a')}
-            </Choice>
-          ))}
-        </div>
+        <Tabs
+          options={saved.map(s => ({ key: s.id, label: `${s.type} · ${format(s.startedAt, 'h:mm a')}` }))}
+          value={session?.id}
+          onChange={setPicked}
+        />
       )}
       <WorkoutEditor
         key={w.id}
@@ -146,31 +144,6 @@ function WorkoutForDate({ date, onFinish }: { date: string; onFinish: (s: Sessio
         onDelete={remove}
         onAnother={() => setPicked('new')}
       />
-    </div>
-  )
-}
-
-function Choice({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      aria-pressed={on}
-      className={[
-        'flex-1 py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.06em] cursor-pointer transition-colors',
-        on
-          ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
-          : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',
-      ].join(' ')}
-    >
-      {children}
-    </button>
-  )
-}
-
-function TypePicker({ value, onChange }: { value: WorkoutType; onChange: (t: WorkoutType) => void }) {
-  return (
-    <div className="flex gap-1.5">
-      {TYPES.map(t => <Choice key={t} on={t === value} onClick={() => onChange(t)}>{t}</Choice>)}
     </div>
   )
 }
@@ -342,7 +315,7 @@ function WorkoutEditor({ w, changed, sessions, change, onSave, onDiscard, onDele
         )}
       </div>
 
-      {!live && <TypePicker value={w.type} onChange={t => change(w => changeType(w, t, sessions))} />}
+      {!live && <Tabs options={TYPES} value={w.type} onChange={t => change(w => changeType(w, t, sessions))} />}
 
       {/* ── Progress bar ── */}
       <div>

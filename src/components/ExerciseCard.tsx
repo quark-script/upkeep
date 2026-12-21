@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowUp, Check, LineChart, Minus, Plus, StickyNote, X } from 'lucide-react'
 import { stepsFor, unitLabels, type Bump } from '../lib/progression'
 import { formatSet } from '../lib/stats'
-import { toNumber } from '../lib/text'
+import { signed, toNumber } from '../lib/text'
 import type { Exercise, LiveSet, LoadUnit, SetEntry } from '../lib/types'
 import { Btn, Pill } from './ui'
 
@@ -10,7 +10,6 @@ import { Btn, Pill } from './ui'
 const SKIP_PROMPT_AFTER = 3
 
 const change = (now: number, before: number) => +(now - before).toFixed(2)
-const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`)
 
 // ─── NumField ─────────────────────────────────────────────────────────────────
 

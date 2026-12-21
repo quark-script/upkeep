@@ -6,7 +6,7 @@ import {
 } from '../lib/stats'
 import { count } from '../lib/text'
 import type { Session, LoadUnit, SetEntry } from '../lib/types'
-import { Divider } from './ui'
+import { Divider, Sparkline } from './ui'
 import { Sheet } from './Sheet'
 
 /** Every time one lift was done, oldest first, with its records marked. */
@@ -17,28 +17,6 @@ function appearances(sessions: Session[], exerciseId: string) {
     exercises
       .filter(log => log.exerciseId === exerciseId && topSet(log))
       .map(log => ({ date, log, e1rm: bestE1RM(log, bodyWeight), isPR: records.has(log) })))
-}
-
-function Sparkline({ data }: { data: number[] }) {
-  if (data.length < 2) return null
-  const W = 260, H = 56, PAD = 5
-  const min = Math.min(...data), max = Math.max(...data)
-  const span = max - min || 1
-  const pts = data.map((v, i) => [
-    PAD + (i / (data.length - 1)) * (W - PAD * 2),
-    PAD + (1 - (v - min) / span) * (H - PAD * 2),
-  ] as [number, number])
-  const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
-  const area = `${line} L${pts.at(-1)![0].toFixed(1)},${H - PAD} L${pts[0][0].toFixed(1)},${H - PAD} Z`
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 56, display: 'block' }}>
-      <path d={area} fill="#B0413E" opacity={0.1} />
-      <path d={line} stroke="#B0413E" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      {pts.map((p, i) => (
-        <circle key={i} cx={p[0]} cy={p[1]} r={i === pts.length - 1 ? 3 : 1.5} fill="#B0413E" />
-      ))}
-    </svg>
-  )
 }
 
 // Bottom sheet: the full story of one lift: every session, top sets, PRs.
@@ -95,7 +73,7 @@ export function ExerciseHistorySheet({
                 </div>
               ))}
             </div>
-            {series.length > 1 && <Sparkline data={series} />}
+            <Sparkline data={series} />
           </div>
 
           <Divider />

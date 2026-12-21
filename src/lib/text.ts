@@ -44,3 +44,9 @@ export function toNumber(raw: string): number | null {
 export function count(n: number, thing: string): string {
   return `${n} ${thing}${n === 1 ? '' : 's'}`
 }
+
+/** A change with its sign: "+2.5", "-1", "0". Rounded, as sums of decimals aren't exact. */
+export function signed(n: number): string {
+  const rounded = +n.toFixed(2)
+  return `${rounded > 0 ? '+' : ''}${rounded}`
+}
