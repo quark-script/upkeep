@@ -74,7 +74,7 @@ export interface Bump {
   reason: string
 }
 
-export interface Prefill {
+interface Prefill {
   /** The top set last time, which this one is compared with. Null the first time. */
   last: SetEntry | null
   sets: LiveSet[]

@@ -8,10 +8,6 @@ import type {
 
 const ZERO: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 }
 
-/** Re-exported because the protein migration matches legacy labels against food
- *  names and must use exactly the normalisation the search does. */
-export { normaliseName as norm } from './text'
-
 // ─── Food library ────────────────────────────────────────────────────────────
 
 export function userFoods(): Food[] {
@@ -257,10 +253,6 @@ export function groupBySlot(entries: FoodEntry[]): Record<MealSlot, FoodEntry[]>
   return out
 }
 
-export function entriesBySlot(date: string): Record<MealSlot, FoodEntry[]> {
-  return groupBySlot(dayEntries(date))
-}
-
 // ─── Targets ─────────────────────────────────────────────────────────────────
 
 // These values reproduce the pre-migration calculator for existing users only.
@@ -320,7 +312,7 @@ export function legacyTargets(o = readJSON<LegacyTargetOverrides>(KEYS.TARGETS, 
 
 export const TARGET_SETUP_VERSION = 1
 
-export function hasCurrentTargetSetup(): boolean {
+function hasCurrentTargetSetup(): boolean {
   return readJSON<number | null>(KEYS.TARGET_SETUP, null) === TARGET_SETUP_VERSION
 }
 

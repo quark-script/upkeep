@@ -5,8 +5,6 @@ import { backupToJSON } from './backup'
 import { fingerprint, hashValue, merge3, type Base } from './merge'
 import { inPlainWords, supabase } from './supabase'
 
-export { hashValue }
-
 /**
  * Two-way sync of this device's localStorage with Supabase.
  *
@@ -107,7 +105,7 @@ export interface Store {
   keys(): string[]
 }
 
-export const browserStore: Store = {
+const browserStore: Store = {
   get: key => localStorage.getItem(key),
   set: (key, value) => localStorage.setItem(key, value),
   remove: key => localStorage.removeItem(key),
@@ -124,7 +122,7 @@ function isEntry(value: unknown): value is Entry {
   )
 }
 
-export function readState(userId: string, store: Store = browserStore): State {
+function readState(userId: string, store: Store = browserStore): State {
   try {
     const stored = store.get(KEYS.SYNC_STATE)
     if (stored) {
@@ -174,7 +172,7 @@ function persist(state: State, store: Store): boolean {
   }
 }
 
-export function clearSyncState(): void {
+function clearSyncState(): void {
   try {
     localStorage.removeItem(KEYS.SYNC_STATE)
     localStorage.removeItem(KEYS.SYNC_OVERWRITE)
@@ -226,7 +224,7 @@ function entryFor(raw: string | null, version: number): Entry {
  * Decide this device's value for one key, given the cloud's.
  * `null` means the key should not exist locally.
  */
-export function resolve(entry: Entry | undefined, local: string | null, remote: string | null): string | null {
+function resolve(entry: Entry | undefined, local: string | null, remote: string | null): string | null {
   const base = entry && !entry.deleted ? entry : null
   if (remote == null) {
     if (local == null) return null
@@ -388,7 +386,7 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-export function getSyncStatus(): SyncStatus {
+function getSyncStatus(): SyncStatus {
   return snapshot
 }
 

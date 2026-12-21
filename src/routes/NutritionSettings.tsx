@@ -113,7 +113,7 @@ export default function NutritionSettings() {
           <ChevronLeft size={13} strokeWidth={2} /> Settings
         </button>
 
-        <PageTitle kicker="Settings" title="Nutrition." />
+        <PageTitle kicker="Targets and foods" title="Nutrition." />
 
         <TargetEditor saved={t} onSave={value => put(value, 'Targets saved')} onClear={clear} />
 

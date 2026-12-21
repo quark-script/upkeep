@@ -3,9 +3,6 @@ import { KEYS, readJSON, writeJSON } from './storage'
 import { normaliseName as normalise, sameName } from './text'
 import type { Exercise, ExercisePrefs, DayPlan, Session, WorkoutType } from './types'
 
-/** Re-exported so existing importers keep working; the rule lives in `./text`. */
-export { normaliseName } from './text'
-
 /** User-created exercises only. Seed lifts are never stored. */
 export function customExercises(): Exercise[] {
   return readJSON<Exercise[]>(KEYS.EXERCISES, [])

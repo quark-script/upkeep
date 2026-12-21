@@ -14,7 +14,7 @@
  * unioned, and a true conflict goes to `prefer`.
  */
 
-export type Prefer = 'remote' | 'local'
+type Prefer = 'remote' | 'local'
 
 type Kind = 'id' | 'date' | 'obj' | 'empty'
 

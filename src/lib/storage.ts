@@ -56,6 +56,8 @@ export const DAY_PREFIXES = {
 // already pushed to the cloud. Carrying it onto another device, or restoring
 // it onto a fresh install, would convince that device everything was already
 // uploaded, and it would never seed.
+//
+// `REST_END` is from a rest timer that is gone. Older devices can still hold it.
 const DEVICE_KEYS = new Set<string>([
   KEYS.REST_END, KEYS.LAST_BACKUP, KEYS.SYNC_STATE, KEYS.SYNC_OVERWRITE,
   KEYS.DAILY_SECTION, KEYS.INSTALL_DISMISSED,

@@ -8,7 +8,7 @@ import type { Session, SetEntry, ExerciseLog, LoadUnit, MeasurementEntry } from 
 // Resolved per call rather than cached at import time: a module-level map built
 // from the seed catalog can never see a custom lift, so every bodyweight custom
 // resolved to 'kg' and recorded a fake load.
-export function unitFor(exerciseId: string): LoadUnit {
+function unitFor(exerciseId: string): LoadUnit {
   return exerciseById(exerciseId)?.unit ?? 'kg'
 }
 
@@ -78,7 +78,7 @@ export function formatVolume(s: Session): string {
 // ─── Strength ────────────────────────────────────────────────────────────────
 
 // Epley estimated 1-rep max. Timed holds have no meaningful 1RM.
-export function e1rm(set: SetEntry, unit: LoadUnit, bodyWeightKg: number): number | null {
+function e1rm(set: SetEntry, unit: LoadUnit, bodyWeightKg: number): number | null {
   if (unit === 'time') return null
   const load = unit === 'bodyweight' ? bodyWeightKg + set.weight : set.weight
   if (load <= 0 || set.reps <= 0) return null
@@ -111,7 +111,7 @@ export function topSet(ex: ExerciseLog): SetEntry | null {
 
 // ─── Personal records ────────────────────────────────────────────────────────
 
-export interface PREvent {
+interface PREvent {
   session: Session
   log: ExerciseLog
   /** Estimated 1RM in kg, or seconds for a hold. */
@@ -144,7 +144,7 @@ export function prEvents(sessions: Session[], best = new Map<string, number>()):
 }
 
 /** How good a lift was in one session: its best estimated 1RM, or its longest hold in seconds. */
-export function liftScore(log: ExerciseLog, bodyWeightKg = latestBodyWeightKg()): number | null {
+function liftScore(log: ExerciseLog, bodyWeightKg = latestBodyWeightKg()): number | null {
   return logUnit(log) === 'time' ? topSet(log)?.reps ?? null : bestE1RM(log, bodyWeightKg)
 }
 

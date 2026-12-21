@@ -2,7 +2,7 @@ import { EXERCISES } from './data'
 import { customExercises, exerciseById, upsertCustom } from './library'
 import { normaliseName, sameName } from './text'
 import {
-  norm, resolveFoods, foodById, saveFood, setFoodPrefs, macrosFor,
+  resolveFoods, foodById, saveFood, setFoodPrefs, macrosFor,
   isLegacyTargetInstall, legacyTargets, TARGET_SETUP_VERSION,
 } from './nutrition'
 import {
@@ -119,7 +119,7 @@ export function discardSnapshot(id: string): void {
  *
  * Written in one setItem at the end so a throw leaves sessions untouched.
  */
-export function migrateOrphanExercises(): boolean {
+function migrateOrphanExercises(): boolean {
   const raw = localStorage.getItem(KEYS.SESSIONS)
   if (!raw) return false
   const sessions = JSON.parse(raw) as Session[]
@@ -287,7 +287,7 @@ function parseLegacyLabel(label: string): { name: string; qty: number; grams?: n
  * typed them however they eat them ("2 eggs").
  */
 function matchFood(name: string): Food | undefined {
-  if (!norm(name)) return undefined
+  if (!normaliseName(name)) return undefined
   return resolveFoods().find(f => sameName(f.name, name) || f.aliases?.some(a => sameName(a, name)))
 }
 
@@ -295,7 +295,7 @@ function matchFood(name: string): Food | undefined {
  *  quick-add table it was probably copied from. */
 function legacyProtein(item: ProteinItem, parsedGrams: number | undefined): number {
   if (item.grams !== undefined && item.grams > 0) return item.grams
-  const quick = LEGACY_QUICK_ADDS.find(q => norm(q.label) === norm(item.label))
+  const quick = LEGACY_QUICK_ADDS.find(q => normaliseName(q.label) === normaliseName(item.label))
   if (quick) return quick.grams
   return parsedGrams ?? 0
 }
@@ -366,7 +366,7 @@ function resolveLegacyItem(item: ProteinItem, defaultSlot?: MealSlot): Resolved 
  * labels against the food catalog and minting a reviewable food where nothing
  * matches. Old keys are deliberately left in place.
  */
-export function migrateProteinDays(): boolean {
+function migrateProteinDays(): boolean {
   const dayKeys = Object.keys(localStorage).filter(
     k => k.startsWith(DAY_PREFIXES.protein) && k !== KEYS.PROTEIN_CUSTOM)
   if (dayKeys.length === 0) return false

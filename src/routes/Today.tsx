@@ -11,7 +11,7 @@ import { useClock, useLogDate } from '../lib/dateContext'
 import { SPLIT, DAY_MUSCLES } from '../lib/data'
 import { planFor } from '../lib/library'
 import { readings } from '../lib/measurements'
-import { targets } from '../lib/nutrition'
+import { sumMacros, targets } from '../lib/nutrition'
 import { calcStreak, dayTypeFor, weekTally } from '../lib/schedule'
 import { stalledLift } from '../lib/progression'
 import { finished, formatSet, formatVolume, sessionMinutes } from '../lib/stats'
@@ -34,7 +34,6 @@ function greeting() {
   if (h < 17) return 'Good afternoon'
   return 'Good evening'
 }
-
 
 const heroSecondary =
   'px-[18px] py-3.5 bg-transparent text-text-dim font-sans text-[12px] font-medium uppercase tracking-[0.04em] border-none cursor-pointer'
@@ -81,10 +80,7 @@ export default function Today() {
   })
 
   // Summed from the hook's own value, so the tiles follow a log without a reload.
-  const eatenToday = foodToday.reduce(
-    (a, e) => ({ kcal: a.kcal + e.macros.kcal, protein: a.protein + e.macros.protein }),
-    { kcal: 0, protein: 0 },
-  )
+  const eatenToday = sumMacros(foodToday)
   const macroTargets = targets()
 
   const stall = !done && dayType !== 'REST' ? stalledLift(planFor(dayType), sessions) : null

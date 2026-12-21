@@ -15,7 +15,7 @@ import {
 import { overshooting, suggestedRange, stepFor } from '../lib/progression'
 import { useToast } from '../lib/toast'
 import type { Equipment, Exercise, LoadUnit, MuscleGroup, Session, WorkoutType } from '../lib/types'
-import { PageTitle, Card, Btn, Pill, Divider, SearchField } from '../components/ui'
+import { PageTitle, Card, Btn, Pill, Divider, SearchField, SectionLabel, Tabs } from '../components/ui'
 import { Sheet } from '../components/Sheet'
 import { ExercisePicker } from '../components/ExercisePicker'
 
@@ -27,10 +27,10 @@ const EQUIPMENT_LABELS: Record<Equipment, string> = {
 }
 const EQUIPMENT_ORDER: Equipment[] = ['barbell', 'dumbbell', 'machine', 'cable', 'bodyweight', 'other']
 
-const UNITS: { value: LoadUnit; label: string }[] = [
-  { value: 'kg', label: 'Weight' },
-  { value: 'bodyweight', label: 'Bodyweight' },
-  { value: 'time', label: 'Timed' },
+const UNITS: { key: LoadUnit; label: string }[] = [
+  { key: 'kg', label: 'Weight' },
+  { key: 'bodyweight', label: 'Bodyweight' },
+  { key: 'time', label: 'Timed' },
 ]
 
 // ─── Small controls ──────────────────────────────────────────────────────────
@@ -73,7 +73,7 @@ function Field({ label, hint, onReset, children }: {
         {onReset && (
           <button
             onClick={onReset}
-            className="mt-1 bg-transparent border-none p-0 font-mono text-[11px] text-text-faint uppercase tracking-[0.06em] cursor-pointer hover:text-text-dim transition-colors"
+            className="mt-1 text-left font-mono text-[11px] text-text-faint uppercase tracking-[0.06em] cursor-pointer hover:text-text-dim transition-colors"
           >
             Reset to default
           </button>
@@ -249,19 +249,7 @@ function ExerciseEditor({ ex, onClose, onChange }: {
         </Field>
 
         <Field label="Measured in" onReset={prefs.unit !== undefined ? () => reset('unit') : undefined}>
-          <div className="flex rounded-card border border-[var(--color-panel-border)] overflow-hidden">
-            {UNITS.map(u => (
-              <button
-                key={u.value}
-                onClick={() => update({ unit: u.value })}
-                className={`px-2.5 py-2 font-mono text-[11px] uppercase tracking-[0.04em] border-none cursor-pointer transition-colors ${
-                  unit === u.value ? 'bg-accent text-accent-text' : 'bg-panel-inset text-text-dim'
-                }`}
-              >
-                {u.label}
-              </button>
-            ))}
-          </div>
+          <Tabs options={UNITS} value={unit} onChange={unit => update({ unit })} />
         </Field>
 
         {unit !== 'time' && (
@@ -284,6 +272,7 @@ function ExerciseEditor({ ex, onClose, onChange }: {
               <button
                 key={g}
                 onClick={() => toggleGroup(g)}
+                aria-pressed={groups.includes(g)}
                 className={`px-2 py-[3px] rounded-pill border font-mono text-[11px] uppercase tracking-[0.04em] font-medium cursor-pointer transition-colors ${
                   groups.includes(g)
                     ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
@@ -369,13 +358,11 @@ export default function ExerciseSettings() {
           <ChevronLeft size={13} strokeWidth={2} /> Settings
         </button>
 
-        <PageTitle kicker="Settings" title="Exercises." />
+        <PageTitle kicker="Day plans and lifts" title="Exercises." />
 
         {drifted.length > 0 && (
           <div>
-            <p className="font-sans text-[11px] uppercase tracking-[0.12em] text-text-dim font-medium px-1 mb-2.5">
-              Needs attention
-            </p>
+            <SectionLabel>Needs attention</SectionLabel>
             <Card noPad>
               {drifted.map(({ ex, range }, i) => (
                 <div key={ex.id}>
@@ -405,9 +392,7 @@ export default function ExerciseSettings() {
         )}
 
         <div>
-          <p className="font-sans text-[11px] uppercase tracking-[0.12em] text-text-dim font-medium px-1 mb-2.5">
-            Day plans
-          </p>
+          <SectionLabel>Day plans</SectionLabel>
           <Card noPad>
             {TYPES.map((t, i) => (
               <div key={t}>
@@ -419,9 +404,7 @@ export default function ExerciseSettings() {
         </div>
 
         <div>
-          <p className="font-sans text-[11px] uppercase tracking-[0.12em] text-text-dim font-medium px-1 mb-2.5">
-            All exercises · {library.length}{customCount > 0 ? ` · ${customCount} yours` : ''}
-          </p>
+          <SectionLabel>All exercises · {library.length}{customCount > 0 ? ` · ${customCount} yours` : ''}</SectionLabel>
 
           <SearchField value={query} onChange={setQuery} placeholder="Search your library…" className="bg-panel mb-2.5" />
 
@@ -465,9 +448,7 @@ export default function ExerciseSettings() {
 
         {hidden.length > 0 && (
           <div>
-            <p className="font-sans text-[11px] uppercase tracking-[0.12em] text-text-dim font-medium px-1 mb-2.5">
-              Hidden · {hidden.length}
-            </p>
+            <SectionLabel>Hidden · {hidden.length}</SectionLabel>
             <Card noPad>
               {hidden.map((ex, i) => (
                 <div key={ex.id}>

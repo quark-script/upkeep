@@ -6,13 +6,12 @@ import { ChevronRight, Plus, Search, X, type LucideIcon } from 'lucide-react'
 interface CardProps {
   children: React.ReactNode
   className?: string
-  accentBorder?: boolean
   warnBorder?: boolean
   noPad?: boolean
   onClick?: () => void
 }
 
-export function Card({ children, className = '', accentBorder, warnBorder, noPad, onClick }: CardProps) {
+export function Card({ children, className = '', warnBorder, noPad, onClick }: CardProps) {
   const Tag = onClick ? 'button' : 'div'
   return (
     <Tag
@@ -21,9 +20,8 @@ export function Card({ children, className = '', accentBorder, warnBorder, noPad
         'bg-panel rounded-card-lg shadow-card',
         'border border-[var(--color-panel-border)]',
         noPad ? '' : 'p-4',
-        accentBorder ? 'border-l-[3px] border-l-accent' : '',
-        warnBorder   ? 'border-l-[3px] border-l-warn'   : '',
-        onClick      ? 'cursor-pointer w-full text-left'  : '',
+        warnBorder ? 'border-l-[3px] border-l-warn' : '',
+        onClick ? 'cursor-pointer w-full text-left' : '',
         className,
       ].filter(Boolean).join(' ')}
     >
@@ -56,9 +54,8 @@ export function CardHeader({ icon: Icon, label, title, children }: {
 }
 
 // ─── Pill ──────────────────────────────────────────────────────────────────
-// Matches prototype: outlined/ghost by default, accentSoft fill for accent variant
 
-type PillColor = 'accent' | 'success' | 'warn' | 'danger' | 'dim' | 'push' | 'pull' | 'legs'
+type PillColor = 'accent' | 'success' | 'warn' | 'danger' | 'dim'
 
 const PILL_COLORS: Record<PillColor, string> = {
   dim:     'bg-transparent border-[var(--color-panel-border)] text-text-dim',
@@ -66,9 +63,6 @@ const PILL_COLORS: Record<PillColor, string> = {
   success: 'bg-transparent border-success text-success',
   warn:    'bg-transparent border-warn text-warn',
   danger:  'bg-transparent border-danger text-danger',
-  push:    'bg-transparent border-accent/40 text-accent',
-  pull:    'bg-transparent border-success/40 text-success',
-  legs:    'bg-transparent border-warn/40 text-warn',
 }
 
 interface PillProps {
@@ -247,7 +241,6 @@ export function SearchField({ value, onChange, placeholder, className = 'bg-pane
 }
 
 // ─── Stat ──────────────────────────────────────────────────────────────────
-// Matches prototype: fontSans label (10px textDim), numericFont value (30px), fontSans unit (11px)
 
 interface StatProps {
   label: string
@@ -297,7 +290,6 @@ export function Sparkline({ data, color = '#B0413E' }: { data: number[]; color?:
 }
 
 // ─── PageTitle ─────────────────────────────────────────────────────────────
-// Matches prototype: mono kicker 11px textDim, serif title 32px/36px
 
 interface PageTitleProps {
   kicker: string
@@ -319,7 +311,6 @@ export function PageTitle({ kicker, title, className = '' }: PageTitleProps) {
 }
 
 // ─── SectionLabel ──────────────────────────────────────────────────────────
-// Matches prototype: fontSans 11px textDim uppercase letterSpacing 1.2, optional right label
 
 interface SectionLabelProps {
   children: React.ReactNode
@@ -342,32 +333,10 @@ export function SectionLabel({ children, right, className = '' }: SectionLabelPr
   )
 }
 
-// ─── Eyebrow ───────────────────────────────────────────────────────────────
-
-export function Eyebrow({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return (
-    <p className={`font-mono text-[11px] uppercase tracking-[0.14em] text-text-dim ${className}`}>
-      {children}
-    </p>
-  )
-}
-
 // ─── Divider ───────────────────────────────────────────────────────────────
 
 export function Divider({ className = '' }: { className?: string }) {
   return <div className={`h-px bg-[var(--color-divider)] ${className}`} />
-}
-
-// ─── Ico ───────────────────────────────────────────────────────────────────
-
-interface IcoProps {
-  icon: LucideIcon
-  size?: number
-  className?: string
-}
-
-export function Ico({ icon: Icon, size = 18, className = '' }: IcoProps) {
-  return <Icon size={size} strokeWidth={1.6} className={className} />
 }
 
 // ─── EmptyState ────────────────────────────────────────────────────────────

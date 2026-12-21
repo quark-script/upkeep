@@ -4,7 +4,7 @@ import { merge3 } from './merge'
 
 type Data = Record<string, string>
 
-export interface BackupFile {
+interface BackupFile {
   app: string
   /** `gainz-backup` files predate the rename and are still accepted. */
   kind: 'upkeep-backup' | 'gainz-backup'
@@ -17,7 +17,7 @@ export interface BackupFile {
 export type RestoreMode = 'replace' | 'merge'
 
 /** How much a restore brought in. */
-export interface RestoreResult {
+interface RestoreResult {
   sessions: number
   measurements: number
   /** Everything else, counted by key: a day of food, a list of medicines. */
