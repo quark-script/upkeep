@@ -4,14 +4,16 @@ import {
   Trash2, ChevronRight, FileJson, FileText, ClipboardList,
   Save, Upload, Dumbbell, Apple, History, AlertTriangle,
 } from 'lucide-react'
-import { format, formatDistanceToNowStrict } from 'date-fns'
+import { format } from 'date-fns'
+import { version } from '../../package.json'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS, replaceAll } from '../lib/storage'
-import { PageTitle, Card, Divider, SectionLabel } from '../components/ui'
+import { ActionRow, PageTitle, Card, Divider, SectionLabel } from '../components/ui'
 import { Sheet, Confirm } from '../components/Sheet'
 import { GitHubMark } from '../components/Navigation'
 import { reportToJSON, sessionsToCSV, measurementsToCSV, sleepToCSV, foodToCSV, buildWeeklyDigest } from '../lib/export'
 import { downloadBackup, restoreBackup, type RestoreMode } from '../lib/backup'
+import { ago } from '../lib/date'
 import { downloadFile } from '../lib/download'
 import { snapshots, restoreSnapshot, discardSnapshot, migrationFailures, type SnapshotInfo } from '../lib/migrations'
 import { count } from '../lib/text'
@@ -19,38 +21,6 @@ import { toastAfterReload, useToast } from '../lib/toast'
 import CloudSync from '../components/CloudSync'
 import { markThisDeviceAuthoritative, signOutCloud } from '../lib/sync'
 import type { Session, MeasurementEntry, Profile } from '../lib/types'
-
-// ─── Sub-components ──────────────────────────────────────────────────────────
-
-function RowItem({
-  icon: Icon,
-  label,
-  sub,
-  onClick,
-  danger,
-}: {
-  icon: React.ElementType
-  label: string
-  sub?: string
-  onClick: () => void
-  danger?: boolean
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="w-full flex items-center gap-3.5 px-4 py-3.5 text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-panel-inset/50"
-    >
-      <div className={`w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 ${danger ? 'bg-danger/10' : 'bg-panel-inset'}`}>
-        <Icon size={16} strokeWidth={1.6} className={danger ? 'text-danger' : 'text-text-dim'} />
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className={`font-sans text-[14px] font-medium ${danger ? 'text-danger' : 'text-text'}`}>{label}</p>
-        {sub && <p className="font-mono text-[11px] text-text-dim mt-0.5 tracking-[0.02em]">{sub}</p>}
-      </div>
-      <ChevronRight size={14} strokeWidth={1.6} className="text-text-faint shrink-0" />
-    </button>
-  )
-}
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
@@ -65,8 +35,6 @@ export default function Settings() {
   const [snaps, setSnaps] = useState<SnapshotInfo[]>(() => snapshots())
   const [confirmRestore, setConfirmRestore] = useState<SnapshotInfo | null>(null)
   const failed = migrationFailures()
-  const [exported, setExported]   = useState<'json' | 'csv' | null>(null)
-  const [digestDone, setDigestDone] = useState(false)
   const [pending, setPending] = useState<{ name: string; text: string } | null>(null)
   const [backupAt] = useLocalStorage<number | null>(KEYS.LAST_BACKUP, null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -132,10 +100,10 @@ export default function Settings() {
     const text = buildWeeklyDigest()
     try {
       await navigator.clipboard.writeText(text)
-      setDigestDone(true)
-      setTimeout(() => setDigestDone(false), 2000)
+      toast({ message: 'Digest copied.' })
     } catch {
       downloadFile(text, 'digest', 'md')
+      toast({ message: 'Digest downloaded.' })
     }
   }
 
@@ -144,8 +112,7 @@ export default function Settings() {
 
   function handleExportJSON() {
     downloadFile(reportToJSON(), 'report', 'json')
-    setExported('json')
-    setTimeout(() => setExported(null), 2000)
+    toast({ message: 'Report downloaded.' })
   }
 
   function handleExportCSV() {
@@ -156,8 +123,7 @@ export default function Settings() {
       food: foodToCSV(),
     }
     Object.entries(files).forEach(([name, content], i) => setTimeout(() => downloadFile(content, name, 'csv'), i * 350))
-    setExported('csv')
-    setTimeout(() => setExported(null), 2500)
+    toast({ message: 'Four files downloaded.' })
   }
 
   async function handleReset() {
@@ -206,15 +172,14 @@ export default function Settings() {
         {/* ── Tracking ── */}
         <div>
           <SectionLabel>Tracking</SectionLabel>
-          <Card noPad>
-            <RowItem
+          <Card noPad className="divide-y divide-[var(--color-divider)]">
+            <ActionRow
               icon={Dumbbell}
               label="Exercises"
               sub="Day plans, rep ranges, custom lifts"
               onClick={() => navigate('/settings/exercises')}
             />
-            <Divider />
-            <RowItem
+            <ActionRow
               icon={Apple}
               label="Nutrition"
               sub="Calorie and macro targets, your foods"
@@ -252,38 +217,34 @@ export default function Settings() {
         {/* ── Backup and export ── */}
         <div>
           <SectionLabel>Backup and export</SectionLabel>
-          <Card noPad>
-            <RowItem
+          <Card noPad className="divide-y divide-[var(--color-divider)]">
+            <ActionRow
               icon={Save}
               label="Download backup"
-              sub={backupAt ? `Last backup ${formatDistanceToNowStrict(backupAt)} ago` : 'Never backed up'}
+              sub={backupAt ? `Last backup ${ago(backupAt)}` : 'Never backed up'}
               onClick={handleBackup}
             />
-            <Divider />
-            <RowItem
+            <ActionRow
               icon={Upload}
               label="Restore from backup"
               sub="Merge into what's here, or replace it"
               onClick={() => fileRef.current?.click()}
             />
-            <Divider />
-            <RowItem
+            <ActionRow
               icon={ClipboardList}
-              label={digestDone ? 'Copied to clipboard!' : 'Copy weekly digest'}
+              label="Copy weekly digest"
               sub="Last 7 days in Markdown, for a coach or an AI"
               onClick={handleDigest}
             />
-            <Divider />
-            <RowItem
+            <ActionRow
               icon={FileJson}
-              label={exported === 'json' ? 'Downloaded!' : 'Export report (JSON)'}
+              label="Export report (JSON)"
               sub="Readable by people and AI: names, notes, units"
               onClick={handleExportJSON}
             />
-            <Divider />
-            <RowItem
+            <ActionRow
               icon={FileText}
-              label={exported === 'csv' ? 'Downloaded!' : 'Export as CSV'}
+              label="Export as CSV"
               sub="Four files: sessions, measurements, sleep, food"
               onClick={handleExportCSV}
             />
@@ -306,40 +267,37 @@ export default function Settings() {
         {snaps.length > 0 && (
           <div>
             <SectionLabel>Advanced: restore points</SectionLabel>
-            <Card noPad>
-              {snaps.map((snap, i) => (
-                <div key={snap.id}>
-                  {i > 0 && <Divider />}
-                  <div className="px-4 py-3.5 flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 bg-panel-inset">
-                      <History size={15} strokeWidth={1.6} className="text-text-dim" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-sans text-[14px] text-text font-medium truncate">
-                        Before {snap.id.replace(/-v\d+$/, '').replace(/-/g, ' ')}
-                      </p>
-                      <p className="font-mono text-[11px] text-text-dim mt-0.5">
-                        {format(snap.at, 'MMM d')} · {Math.round(snap.bytes / 1024)} KB
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => setConfirmRestore(snap)}
-                      className="px-3 py-2 rounded-card bg-transparent border border-[var(--color-panel-border)] font-sans text-[11px] uppercase tracking-[0.04em] text-text-dim cursor-pointer shrink-0"
-                    >
-                      Restore
-                    </button>
-                    <button
-                      onClick={() => {
-                        discardSnapshot(snap.id)
-                        setSnaps(snapshots())
-                        toast({ message: 'Restore point deleted' })
-                      }}
-                      aria-label="Delete restore point"
-                      className="w-11 h-11 flex items-center justify-center rounded-card bg-transparent border-none cursor-pointer text-text-faint hover:text-danger transition-colors shrink-0"
-                    >
-                      <Trash2 size={14} strokeWidth={1.7} />
-                    </button>
+            <Card noPad className="divide-y divide-[var(--color-divider)]">
+              {snaps.map(snap => (
+                <div key={snap.id} className="px-4 py-3.5 flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 bg-panel-inset">
+                    <History size={15} strokeWidth={1.6} className="text-text-dim" />
                   </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-sans text-[14px] text-text font-medium truncate">
+                      Before {snap.id.replace(/-v\d+$/, '').replace(/-/g, ' ')}
+                    </p>
+                    <p className="font-mono text-[11px] text-text-dim mt-0.5">
+                      {format(snap.at, 'MMM d')} · {Math.round(snap.bytes / 1024)} KB
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setConfirmRestore(snap)}
+                    className="px-3 py-2 rounded-card bg-transparent border border-[var(--color-panel-border)] font-sans text-[11px] uppercase tracking-[0.04em] text-text-dim cursor-pointer shrink-0"
+                  >
+                    Restore
+                  </button>
+                  <button
+                    onClick={() => {
+                      discardSnapshot(snap.id)
+                      setSnaps(snapshots())
+                      toast({ message: 'Restore point deleted' })
+                    }}
+                    aria-label="Delete restore point"
+                    className="w-11 h-11 flex items-center justify-center rounded-card bg-transparent border-none cursor-pointer text-text-faint hover:text-danger transition-colors shrink-0"
+                  >
+                    <Trash2 size={14} strokeWidth={1.7} />
+                  </button>
                 </div>
               ))}
             </Card>
@@ -360,7 +318,7 @@ export default function Settings() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-serif text-[16px] text-text font-medium tracking-[-0.02em]">Upkeep</p>
-                <p className="font-mono text-[11px] text-text-dim tracking-[0.02em] mt-0.5">v0.1.0 · Works offline · AGPL-3.0</p>
+                <p className="font-mono text-[11px] text-text-dim tracking-[0.02em] mt-0.5">v{version} · Works offline · AGPL-3.0</p>
               </div>
             </div>
             <Divider className="my-3.5" />
@@ -381,7 +339,7 @@ export default function Settings() {
         <div>
           <SectionLabel>Danger zone</SectionLabel>
           <Card noPad>
-            <RowItem
+            <ActionRow
               icon={Trash2}
               label="Reset all data"
               sub="Permanently delete every record"

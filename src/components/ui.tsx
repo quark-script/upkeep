@@ -1,5 +1,5 @@
 import React from 'react'
-import { Plus, Search, X, type LucideIcon } from 'lucide-react'
+import { ChevronRight, Plus, Search, X, type LucideIcon } from 'lucide-react'
 
 // ─── Card ──────────────────────────────────────────────────────────────────
 
@@ -118,6 +118,38 @@ export function Btn({ children, variant = 'primary', onClick, disabled, classNam
       ].filter(Boolean).join(' ')}
     >
       {children}
+    </button>
+  )
+}
+
+// ─── ActionRow ─────────────────────────────────────────────────────────────
+
+/** A line in a list of settings. Without `onClick` it only says something. */
+export function ActionRow({ icon: Icon, label, sub, onClick, danger, disabled }: {
+  icon: LucideIcon
+  label: string
+  sub: string
+  onClick?: () => void
+  danger?: boolean
+  disabled?: boolean
+}) {
+  const row = 'w-full flex items-center gap-3.5 px-4 py-3.5 text-left'
+  const content = (
+    <>
+      <span className={`w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 ${danger ? 'bg-danger/10' : 'bg-panel-inset'}`}>
+        <Icon size={16} strokeWidth={1.6} className={danger ? 'text-danger' : 'text-text-dim'} />
+      </span>
+      <span className="flex-1 min-w-0">
+        <span className={`block truncate font-sans text-[14px] font-medium ${danger ? 'text-danger' : 'text-text'}`}>{label}</span>
+        <span className="block font-mono text-[11px] text-text-dim mt-0.5 tracking-[0.02em]">{sub}</span>
+      </span>
+    </>
+  )
+  if (!onClick) return <div className={row}>{content}</div>
+  return (
+    <button onClick={onClick} disabled={disabled} className={`${row} first:rounded-t-card-lg last:rounded-b-card-lg cursor-pointer transition-colors hover:bg-panel-inset/50 disabled:opacity-50`}>
+      {content}
+      <ChevronRight size={14} strokeWidth={1.6} className="text-text-faint shrink-0" />
     </button>
   )
 }

@@ -1,4 +1,4 @@
-import { format, subDays, parseISO } from 'date-fns'
+import { format, formatDistanceToNowStrict, parseISO, subDays } from 'date-fns'
 
 // Local-timezone date key (yyyy-MM-dd). Use this everywhere instead of
 // `toISOString().split('T')[0]`, which is UTC and can be off by a day.
@@ -23,4 +23,9 @@ export function dayBefore(key: string): string {
 export function lastDays(today: string, n: number): string[] {
   const end = parseKey(today)
   return Array.from({ length: n }, (_, i) => dateKey(subDays(end, i)))
+}
+
+/** "3 days ago", or "just now" within the first minute. */
+export function ago(ms: number): string {
+  return Date.now() - ms < 60_000 ? 'just now' : `${formatDistanceToNowStrict(ms)} ago`
 }
