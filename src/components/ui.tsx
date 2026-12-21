@@ -267,24 +267,38 @@ export function Stat({ label, value, unit, accent }: StatProps) {
   )
 }
 
-// ─── Sparkline ─────────────────────────────────────────────────────────────
+// ─── Lines in charts ───────────────────────────────────────────────────────
 
-/** A small line, oldest to newest, with the latest point marked. */
+/**
+ * A line over the svg around it, from its lowest value at the bottom to its highest at the top,
+ * with the last point marked. `x` is in percent, so it fits any width.
+ */
+export function TrendLine({ points, filled }: { points: { x: number; value: number }[]; filled?: boolean }) {
+  if (points.length === 0) return null
+  const min = Math.min(...points.map(p => p.value))
+  const span = Math.max(...points.map(p => p.value)) - min
+  const at = points.map(p => [p.x, span ? (1 - (p.value - min) / span) * 100 : 50])
+  const line = `M${at.join(' L')}`
+  return (
+    <>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="overflow-visible">
+        {filled && <path d={`${line} V100 H0 Z`} fill="currentColor" opacity={0.1} />}
+        <path
+          d={line} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <circle cx={`${at.at(-1)![0]}%`} cy={`${at.at(-1)![1]}%`} r={3} fill="currentColor" />
+    </>
+  )
+}
+
+/** A small line, oldest to newest. */
 export function Sparkline({ data, color = '#B0413E' }: { data: number[]; color?: string }) {
   if (data.length < 2) return null
-  const W = 240, H = 56, PAD = 5
-  const min = Math.min(...data)
-  const span = Math.max(...data) - min
-  const pts = data.map((v, i) => [
-    PAD + (i / (data.length - 1)) * (W - PAD * 2),
-    span ? PAD + (1 - (v - min) / span) * (H - PAD * 2) : H / 2,
-  ])
-  const line = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="block w-full max-h-[90px]" aria-hidden>
-      <path d={`${line} V${H - PAD} H${PAD} Z`} fill={color} opacity={0.1} />
-      <path d={line} stroke={color} strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx={pts.at(-1)![0]} cy={pts.at(-1)![1]} r={3} fill={color} />
+    <svg className="block w-full h-12 my-1 overflow-visible" style={{ color }} aria-hidden>
+      <TrendLine points={data.map((value, i) => ({ x: (i / (data.length - 1)) * 100, value }))} filled />
     </svg>
   )
 }

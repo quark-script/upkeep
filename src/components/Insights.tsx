@@ -13,7 +13,7 @@ import {
 } from '../lib/stats'
 import { count, signed } from '../lib/text'
 import type { Session, MeasurementEntry, Macros, MuscleGroup } from '../lib/types'
-import { Card, SectionLabel, Pill, Divider, EmptyState, Sparkline } from './ui'
+import { Card, SectionLabel, Pill, Divider, EmptyState, Sparkline, TrendLine } from './ui'
 
 // ─── Body transformation story ──────────────────────────────────────────────────
 
@@ -160,7 +160,7 @@ export function StrengthSection({ sessions }: { sessions: Session[] }) {
               const cur = l.series.at(-1)!
               const delta = l.series.length > 1 ? cur - l.series[0] : 0
               return (
-                <Card key={l.id}>
+                <Card key={l.id} className="flex flex-col">
                   <div className="flex items-start justify-between gap-1 mb-1.5">
                     <p className="font-serif text-[14px] text-text font-medium leading-[17px]">{l.name}</p>
                     {delta > 0.5 && <Pill color="accent">+{Math.round(delta)}</Pill>}
@@ -168,7 +168,7 @@ export function StrengthSection({ sessions }: { sessions: Session[] }) {
                   <p className="font-mono text-[22px] text-text font-medium tracking-[-0.03em]">
                     {Math.round(cur)}<span className="font-sans text-[11px] text-text-dim font-normal ml-0.5">KG</span>
                   </p>
-                  <div className="mt-2">
+                  <div className="mt-auto pt-2">
                     <Sparkline data={l.series.map(v => Math.round(v))} />
                   </div>
                 </Card>
@@ -297,58 +297,43 @@ function macroSeries(days: string[]) {
   return days.map(d => ({ ...dayMacros(d), partial: isMigratedDay(d) }))
 }
 
-/** A dual-axis chart: calorie bars against their target, weight as a line. */
-function CalorieChart({ days, kcal, partial, target, weights }: {
-  days: string[]
+/** Calorie bars against their target, with weight as a line over the same days. */
+function CalorieChart({ kcal, partial, target, weights }: {
   kcal: number[]
   partial: boolean[]
   target: number | null
   weights: (number | null)[]
 }) {
-  const W = 320, H = 96, PAD_X = 4, PAD_TOP = 8, PAD_BOT = 14
-  const plotH = H - PAD_TOP - PAD_BOT
-  const top = Math.max((target ?? 0) * 1.25, ...kcal, 1)
-  const barW = (W - PAD_X * 2) / days.length
-
-  const known = weights.filter((w): w is number => w != null)
-  const wMin = Math.min(...known)
-  const wSpan = Math.max(...known) - wMin
-  const wPts = weights.flatMap((w, i) => w == null ? [] : [[
-    PAD_X + barW * (i + 0.5),
-    PAD_TOP + (wSpan ? 1 - (w - wMin) / wSpan : 0.5) * plotH,
-  ]])
-  const wLine = wPts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
-  const targetY = target === null ? null : PAD_TOP + (1 - target / top) * plotH
+  // All in percent, so a bar stays above its date at any width.
+  const day = 100 / kcal.length
+  const height = (v: number) => (v / Math.max((target ?? 0) * 1.25, ...kcal, 1)) * 100
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 96, display: 'block' }}>
+    <svg className="block w-full h-[74px] mt-3 mb-2.5 overflow-visible" aria-hidden>
       {kcal.map((v, i) => {
-        const h = (v / top) * plotH
+        const h = v > 0 ? Math.max(height(v), 1.5) : 0
         return (
           <rect
             key={i}
-            x={PAD_X + barW * i + barW * 0.15}
-            y={PAD_TOP + plotH - h}
-            width={barW * 0.7}
-            height={Math.max(v > 0 ? 1 : 0, h)}
+            x={`${day * (i + 0.15)}%`}
+            y={`${100 - h}%`}
+            width={`${day * 0.7}%`}
+            height={`${h}%`}
             rx={1}
             className={target !== null && v >= target ? 'fill-success' : 'fill-accent'}
-            opacity={v === 0 ? 0 : partial[i] ? 0.28 : 0.75}
+            opacity={partial[i] ? 0.28 : 0.75}
           />
         )
       })}
-      {targetY !== null && (
+      {target !== null && (
         <line
-          x1={PAD_X} x2={W - PAD_X} y1={targetY} y2={targetY}
-          strokeWidth="1" strokeDasharray="3 3" className="stroke-text-faint"
+          x2="100%" y1={`${100 - height(target)}%`} y2={`${100 - height(target)}%`}
+          strokeDasharray="3 3" className="stroke-text-faint"
         />
       )}
-      {wPts.length > 1 && (
-        <path d={wLine} strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" className="stroke-text-dim" />
-      )}
-      {wPts.length > 0 && (
-        <circle cx={wPts.at(-1)![0]} cy={wPts.at(-1)![1]} r={2.5} className="fill-text-dim" />
-      )}
+      <g className="text-text-dim">
+        <TrendLine points={weights.flatMap((value, i) => value === null ? [] : [{ x: day * (i + 0.5), value }])} />
+      </g>
     </svg>
   )
 }
@@ -409,7 +394,6 @@ export function NutritionSection() {
         </div>
 
         <CalorieChart
-          days={days}
           kcal={series.map(m => m.kcal)}
           partial={series.map(m => m.partial)}
           target={t?.kcal ?? null}
