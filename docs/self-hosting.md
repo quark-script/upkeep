@@ -50,6 +50,9 @@ Keys**). Then `npm run build` makes a static site in `dist/`.
 On Vercel: import the repository (Vite is detected), add the same variables under
 **Settings > Environment Variables**, and deploy.
 
+On another host, serve `dist/` and answer any address that isn't a file with `index.html`, so
+that opening `/history` directly works. [`vercel.json`](../vercel.json) does that for Vercel.
+
 ## Updating
 
 Database changes come as new files in `supabase/migrations`. Run them in order, or with

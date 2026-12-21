@@ -13,6 +13,13 @@ interface ToastSpec {
 
 interface ToastItem extends ToastSpec { id: number }
 
+const AFTER_RELOAD = 'upkeep:toast'
+
+/** Show a message once the app has reloaded. */
+export function toastAfterReload(message: string): void {
+  sessionStorage.setItem(AFTER_RELOAD, message)
+}
+
 const ToastContext = createContext<((t: ToastSpec) => void) | null>(null)
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -39,6 +46,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     message: "This browser's storage is full, so that wasn't saved.",
     durationMs: 8000,
   })), [show])
+
+  useEffect(() => {
+    const message = sessionStorage.getItem(AFTER_RELOAD)
+    if (!message) return
+    sessionStorage.removeItem(AFTER_RELOAD)
+    show({ message })
+  }, [show])
 
   return (
     <ToastContext.Provider value={show}>

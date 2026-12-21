@@ -15,7 +15,7 @@ devices.
   before anything reads storage. Each records itself in `upkeep:migrations` and keeps a snapshot
   until you delete it in Settings, so an upgrade can be undone.
 - Backups ([`src/lib/backup.ts`](../src/lib/backup.ts)) are a JSON copy of every key. Restoring
-  merges into what's there or replaces it. Exports
+  merges into what's there or replaces it, and changes nothing if the result doesn't fit. Exports
   ([`src/lib/export.ts`](../src/lib/export.ts)) are for reading: a JSON report, CSV files and a
   weekly summary in Markdown.
 - The app is a PWA (`vite-plugin-pwa`), so it installs and works offline.

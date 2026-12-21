@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { PREFIX, KEYS, changedOutside, deviceOnly } from './storage'
-import type { BackupFile } from './backup'
+import { backupToJSON } from './backup'
 import { fingerprint, hashValue, merge3, type Base } from './merge'
 import { supabase } from './supabase'
 
@@ -603,15 +603,7 @@ export async function fetchCloudBackup(): Promise<string> {
     if (!row.deleted && typeof row.raw === 'string') data[row.key] = row.raw
   }
   if (Object.keys(data).length === 0) throw new Error('Nothing backed up to this account yet.')
-
-  const file: BackupFile = {
-    app: 'Upkeep',
-    kind: 'upkeep-backup',
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    data,
-  }
-  return JSON.stringify(file)
+  return backupToJSON(data)
 }
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────

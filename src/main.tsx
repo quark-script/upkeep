@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
+import ErrorScreen from './components/ErrorScreen'
 import { migrateLegacyKeys, watchOtherTabs } from './lib/storage'
 import { runMigrations } from './lib/migrations'
 import { startSync } from './lib/sync'
@@ -15,9 +16,11 @@ runMigrations()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <ErrorScreen>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </ErrorScreen>
   </React.StrictMode>
 )
 

@@ -1,45 +1,22 @@
 import { EXERCISES } from './data'
-import { normaliseName, upsertCustom } from './library'
-import { sameName } from './text'
+import { customExercises, exerciseById, upsertCustom } from './library'
+import { normaliseName, sameName } from './text'
 import {
   norm, resolveFoods, foodById, saveFood, setFoodPrefs, macrosFor,
   isLegacyTargetInstall, legacyTargets, TARGET_SETUP_VERSION,
 } from './nutrition'
-import { KEYS, PREFIX, DAY_PREFIXES } from './storage'
+import {
+  KEYS, DAY_PREFIXES, SNAPSHOT_PREFIX, allData, parseJSON, portable, readJSON, removeKey, replaceAll,
+} from './storage'
 import type {
   Session, Exercise, WorkoutType, LiveLog,
   Food, FoodEntry, MealSlot, ProteinItem,
 } from './types'
 
-/**
- * A pre-migration snapshot of every app-owned key, written to one localStorage
- * entry. Migrations rewrite `upkeep:sessions` in place, so this is the only
- * thing standing between a bad migration and three months of logs.
- *
- * Kept deliberately: it costs a few hundred KB and it is the only way to check
- * a migration after the fact. Removable from Settings once the user is happy.
- */
-/**
- * Sync bookkeeping describes this device's relationship with the cloud right
- * now. Rolling it back with the data would make sync think the cloud is newer
- * than the restored values and quietly pull the rollback away again.
- */
-const DEVICE_KEYS = new Set<string>([KEYS.SYNC_STATE, KEYS.SYNC_OVERWRITE])
+// ─── Running once ────────────────────────────────────────────────────────────
 
-export function snapshot(id: string): void {
-  const key = `${PREFIX}snapshot:${id}`
-  if (localStorage.getItem(key) != null) return   // never overwrite an earlier one
-  const data: Record<string, string> = {}
-  for (const k of Object.keys(localStorage)) {
-    if (!k.startsWith(PREFIX) || k.startsWith(`${PREFIX}snapshot:`) || DEVICE_KEYS.has(k)) continue
-    const v = localStorage.getItem(k)
-    if (v != null) data[k] = v
-  }
-  localStorage.setItem(key, JSON.stringify({ at: Date.now(), data }))
-}
-
-function ran(): Record<string, number> {
-  try { return JSON.parse(localStorage.getItem(KEYS.MIGRATIONS) ?? '{}') } catch { return {} }
+function done(): Record<string, number> {
+  return readJSON<Record<string, number>>(KEYS.MIGRATIONS, {})
 }
 
 /** Migrations that failed this session, for Settings to surface. */
@@ -50,93 +27,83 @@ export function migrationFailures(): string[] {
 }
 
 /**
- * Run `fn` at most once per install, keyed by `id`. Snapshots first, and the
- * marker is written only on success, so a failure leaves the migration pending
- * and it is retried on the next load.
+ * Run `fn` at most once per install, keyed by `id`. It returns false when there
+ * was nothing to convert.
  *
- * Nothing is rolled back automatically: `snapshot()` writes a copy and
- * `restoreSnapshot()` puts it back, but restoring is the user's call, not a
- * side effect of a partial run. Each migration is written to be resumable, so
- * the usual outcome of a retry is that it finishes the remaining work.
- *
- * Returns true if `fn` ran to completion.
+ * Snapshots first, and the marker is written only on success, so a failure leaves
+ * the migration pending and it is retried on the next load. Nothing is rolled back
+ * automatically: restoring the snapshot is the user's call. Each migration is
+ * written to be resumable, so a retry usually just finishes the remaining work.
  */
-export function runOnce(id: string, fn: () => void): boolean {
-  const done = ran()
-  if (done[id]) return false
+function runOnce(id: string, fn: () => boolean): void {
+  if (done()[id]) return
   try {
-    snapshot(id)
-    fn()
-    localStorage.setItem(KEYS.MIGRATIONS, JSON.stringify({ ...done, [id]: Date.now() }))
-    return true
+    const isNew = snapshot(id)
+    if (!fn() && isNew) discardSnapshot(id)
+    localStorage.setItem(KEYS.MIGRATIONS, JSON.stringify({ ...done(), [id]: Date.now() }))
   } catch (err) {
     // On a phone PWA there is no console to read this in; Settings surfaces it.
     console.error(`migration "${id}" failed and will be retried on next load`, err)
     failures.push(id)
-    return false
   }
+}
+
+// ─── Snapshots ───────────────────────────────────────────────────────────────
+// A copy of everything from just before a migration, in one localStorage entry.
+// Migrations rewrite your logs in place, so this is all that stands between a bad
+// one and months of records, and the only way to check it afterwards. It costs a
+// few hundred KB and can be deleted from Settings.
+
+interface Snapshot { at: number; data: Record<string, string> }
+
+/** False if there's one already: an earlier copy is never overwritten. */
+function snapshot(id: string): boolean {
+  const key = SNAPSHOT_PREFIX + id
+  if (localStorage.getItem(key) != null) return false
+  localStorage.setItem(key, JSON.stringify({ at: Date.now(), data: portable(allData()) }))
+  return true
 }
 
 export interface SnapshotInfo {
   id: string
   at: number
   bytes: number
-  keys: number
 }
 
-/** Every pre-migration snapshot still held, newest first. */
+/** Every snapshot still held, newest first. */
 export function snapshots(): SnapshotInfo[] {
-  const out: SnapshotInfo[] = []
-  for (const k of Object.keys(localStorage)) {
-    if (!k.startsWith(`${PREFIX}snapshot:`)) continue
-    try {
-      const raw = localStorage.getItem(k) ?? ''
-      const parsed = JSON.parse(raw) as { at: number; data: Record<string, string> }
-      out.push({
-        id: k.slice(`${PREFIX}snapshot:`.length),
-        at: parsed.at,
-        bytes: raw.length,
-        keys: Object.keys(parsed.data).length,
-      })
-    } catch { /* an unreadable snapshot is not worth breaking Settings over */ }
-  }
-  return out.sort((a, b) => b.at - a.at)
+  return Object.entries(allData())
+    .filter(([key]) => key.startsWith(SNAPSHOT_PREFIX))
+    // One that can't be read isn't worth breaking Settings over.
+    .flatMap(([key, raw]) => {
+      const at = parseJSON<Partial<Snapshot> | null>(raw, null)?.at
+      return at ? { id: key.slice(SNAPSHOT_PREFIX.length), at, bytes: raw.length } : []
+    })
+    .sort((a, b) => b.at - a.at)
 }
 
 /**
- * Put the store back as it was before one migration ran, and clear that
- * migration's marker so it can run again.
- *
- * Keys written *after* the snapshot are removed, which is the point: a bad
- * migration's output must not survive its own undo.
+ * Put everything back as it was before one migration ran, without its marker so
+ * it can run again. Whatever was written since is gone, which is the point: a bad
+ * migration's output must not survive its own undo. Changes nothing if it throws.
  */
-export function restoreSnapshot(id: string): boolean {
-  const key = `${PREFIX}snapshot:${id}`
-  let parsed: { data: Record<string, string> }
-  try {
-    const raw = localStorage.getItem(key)
-    if (!raw) return false
-    parsed = JSON.parse(raw)
-  } catch (err) {
-    console.error(`snapshot "${id}" is unreadable`, err)
-    return false
-  }
-  for (const k of Object.keys(localStorage)) {
-    if (k.startsWith(PREFIX) && !k.startsWith(`${PREFIX}snapshot:`)) localStorage.removeItem(k)
-  }
-  // Older snapshots still carry sync state; it must not come back.
-  for (const [k, v] of Object.entries(parsed.data)) if (!DEVICE_KEYS.has(k)) localStorage.setItem(k, v)
-  const done = ran()
-  delete done[id]
-  localStorage.setItem(KEYS.MIGRATIONS, JSON.stringify(done))
-  return true
+export function restoreSnapshot(id: string): void {
+  const saved = readJSON<Partial<Snapshot> | null>(SNAPSHOT_PREFIX + id, null)?.data
+  if (!saved) throw new Error("That restore point couldn't be read.")
+  const { [id]: _drop, ...others } = parseJSON<Record<string, number>>(saved[KEYS.MIGRATIONS] ?? null, {})
+  replaceAll({
+    ...Object.fromEntries(Object.entries(allData()).filter(([key]) => key.startsWith(SNAPSHOT_PREFIX))),
+    ...portable(saved),
+    [KEYS.MIGRATIONS]: JSON.stringify(others),
+  })
 }
 
 /** Free the space a snapshot holds, once the user is happy with the result. */
 export function discardSnapshot(id: string): void {
-  localStorage.removeItem(`${PREFIX}snapshot:${id}`)
+  removeKey(SNAPSHOT_PREFIX + id)
 }
 
+// ─── One lift, many ids ──────────────────────────────────────────────────────
 
 /**
  * Three months of logs contain the same lift under a fresh random UUID per
@@ -152,19 +119,21 @@ export function discardSnapshot(id: string): void {
  *
  * Written in one setItem at the end so a throw leaves sessions untouched.
  */
-export function migrateOrphanExercises(): void {
+export function migrateOrphanExercises(): boolean {
   const raw = localStorage.getItem(KEYS.SESSIONS)
-  if (!raw) return
+  if (!raw) return false
   const sessions = JSON.parse(raw) as Session[]
-  const seedIds = new Set(EXERCISES.map(e => e.id))
+  // Your own lifts count as known: a merged-in old backup runs this again, and a
+  // lift renamed since then must keep its id.
+  const known = new Set([...EXERCISES, ...customExercises()].map(e => e.id))
 
-  // 1. Gather every log whose id is not a known seed lift.
+  // 1. Gather every log whose id belongs to no lift.
   interface Orphan { name: string; types: Set<WorkoutType>; sets: number; unit?: string }
   const groups = new Map<string, Orphan>()
 
   for (const s of sessions) {
     for (const log of s.exercises) {
-      if (seedIds.has(log.exerciseId)) continue
+      if (known.has(log.exerciseId)) continue
       const key = log.name ? normaliseName(log.name) : '__unnamed__'
       const existing = groups.get(key)
       if (existing) {
@@ -180,7 +149,7 @@ export function migrateOrphanExercises(): void {
       }
     }
   }
-  if (groups.size === 0) return
+  if (groups.size === 0) return false
 
   // 2. Resolve each group to one stable id. upsertCustom already checks seed
   //    names and aliases first, so "Hyper extension" lands on `hyperextension`
@@ -198,12 +167,13 @@ export function migrateOrphanExercises(): void {
     })
     idFor.set(key, resolved.id)
   }
+  if ([...idFor.values()].some(id => !exerciseById(id))) throw new Error('could not save the lifts')
 
   // 3. Rewrite the logs, preserving the recorded name.
   let rewritten = 0
   for (const s of sessions) {
     for (const log of s.exercises) {
-      if (seedIds.has(log.exerciseId)) continue
+      if (known.has(log.exerciseId)) continue
       const key = log.name ? normaliseName(log.name) : '__unnamed__'
       const next = idFor.get(key)
       if (next && next !== log.exerciseId) { log.exerciseId = next; rewritten++ }
@@ -213,7 +183,7 @@ export function migrateOrphanExercises(): void {
 
   // 4. Any unfinished draft can reference a remapped id too.
   for (const k of Object.keys(localStorage)) {
-    if (!k.startsWith(`${PREFIX}workout-draft:`)) continue
+    if (!k.startsWith(DAY_PREFIXES.draft)) continue
     try {
       const draft = JSON.parse(localStorage.getItem(k)!) as
         { log: LiveLog; customExercises?: Exercise[]; activeId?: string | null }
@@ -234,6 +204,7 @@ export function migrateOrphanExercises(): void {
   }
 
   console.info(`migration: reunified ${rewritten} logs into ${groups.size} exercises`)
+  return true
 }
 
 // ─── Legacy protein checkboxes ───────────────────────────────────────────────
@@ -367,7 +338,7 @@ function resolveLegacyItem(item: ProteinItem, defaultSlot?: MealSlot): Resolved 
   const id = `custom:${name.toLowerCase().replace(/\W+/g, '-').replace(/^-|-$/g, '') || item.id}`
   if (!foodById(id)) {
     const protein = legacyProtein(item, grams)
-    saveFood({
+    const saved = saveFood({
       id,
       name,
       // The old model only ever knew protein, and only per portion. Treating the
@@ -380,6 +351,7 @@ function resolveLegacyItem(item: ProteinItem, defaultSlot?: MealSlot): Resolved 
       needsReview: true,
       createdAt: Date.now(),
     })
+    if (!saved) throw new Error(`could not save the food "${name}"`)
   }
   return { foodId: id, qty: 1, slot, asGrams: false }
 }
@@ -394,10 +366,10 @@ function resolveLegacyItem(item: ProteinItem, defaultSlot?: MealSlot): Resolved 
  * labels against the food catalog and minting a reviewable food where nothing
  * matches. Old keys are deliberately left in place.
  */
-export function migrateProteinDays(): void {
+export function migrateProteinDays(): boolean {
   const dayKeys = Object.keys(localStorage).filter(
     k => k.startsWith(DAY_PREFIXES.protein) && k !== KEYS.PROTEIN_CUSTOM)
-  if (dayKeys.length === 0) return
+  if (dayKeys.length === 0) return false
 
   let customItems: ProteinItem[] = []
   try {
@@ -465,12 +437,14 @@ export function migrateProteinDays(): void {
   // Old keys are deliberately NOT deleted. They cost a few KB, they are already
   // in every backup, and they are the only way to check this migration later.
   console.info(`migration: converted ${entries} checkbox ticks across ${days} days`)
+  return true
 }
 
-export function migrateLegacyTargets(): void {
-  if (!isLegacyTargetInstall()) return
+export function migrateLegacyTargets(): boolean {
+  if (!isLegacyTargetInstall()) return false
   localStorage.setItem(KEYS.TARGETS, JSON.stringify(legacyTargets()))
   localStorage.setItem(KEYS.TARGET_SETUP, JSON.stringify(TARGET_SETUP_VERSION))
+  return true
 }
 
 /** Every migration this build knows about, in order. Called once from main.tsx. */

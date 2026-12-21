@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Moon, AlertTriangle, ArrowRight, Dumbbell, History as HistoryIcon, Settings as SettingsIcon, ChevronRight } from 'lucide-react'
 import { format, startOfWeek, eachDayOfInterval, endOfWeek } from 'date-fns'
@@ -18,7 +18,6 @@ import { finished, formatSet, formatVolume, sessionMinutes } from '../lib/stats'
 import { startWorkout } from '../lib/workout'
 import { bedtimeStatus, DEFAULT_BEDTIME, formatTime, sleepDurationH } from '../lib/sleep'
 import { count } from '../lib/text'
-import { useToast } from '../lib/toast'
 import type {
   DayType, FoodEntry, MeasurementEntry, Profile, Session, Settings, SleepEntry, StoredDraft, WorkoutType,
 } from '../lib/types'
@@ -46,7 +45,6 @@ const BEDTIME_COLORS = { 'on time': 'success', late: 'warn', 'very late': 'dange
 
 export default function Today() {
   const navigate = useNavigate()
-  const toast = useToast()
   const [sessions]     = useLocalStorage<Session[]>(KEYS.SESSIONS, [])
   const [measurements] = useLocalStorage<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
   const [profile]      = useLocalStorage<Profile | null>(KEYS.PROFILE, null)
@@ -103,15 +101,6 @@ export default function Today() {
     const missed = !done && !isRest && str < todayStr && str > (allDone[0]?.date ?? todayStr)
     return { label: ['S','M','T','W','T','F','S'][d], isRest, isToday, done, missed }
   })
-
-  // A restore reloads the app; surface the result once we're back on Today.
-  useEffect(() => {
-    const note = sessionStorage.getItem('upkeep:restore-note')
-    if (note) {
-      sessionStorage.removeItem('upkeep:restore-note')
-      toast({ message: note })
-    }
-  }, [toast])
 
   const sleepHours = sleepDurationH(sleepLast)
   const bedStatus = sleepLast.bed != null ? bedtimeStatus(sleepLast.bed, bedtime) : null

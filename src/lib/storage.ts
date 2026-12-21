@@ -3,7 +3,7 @@
 export const PREFIX = 'upkeep:'
 
 /** The app's previous name: data written before the rename still uses it. */
-const LEGACY_PREFIX = 'gainz:'
+export const LEGACY_PREFIX = 'gainz:'
 
 export const KEYS = {
   PROFILE: `${PREFIX}profile`,
@@ -159,6 +159,47 @@ export function watchOtherTabs(): void {
     // A null key is another tab clearing everything.
     if (e.key == null || (e.key.startsWith(PREFIX) && !deviceOnly(e.key))) changedOutside()
   })
+}
+
+// ─── Everything at once ──────────────────────────────────────────────────────
+
+/** Everything the app keeps in this browser, as stored, by key. */
+export function allData(): Record<string, string> {
+  return Object.fromEntries(Object.keys(localStorage)
+    .filter(key => key.startsWith(PREFIX) || key.startsWith(LEGACY_PREFIX))
+    .map(key => [key, localStorage.getItem(key)!]))
+}
+
+/** The part that's worth taking elsewhere. */
+export function portable(data: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(data).filter(([key]) => !deviceOnly(key)))
+}
+
+/**
+ * Put `next` in place of everything the app keeps. All or nothing: if it doesn't
+ * fit, what was there goes back and this throws.
+ */
+export function replaceAll(next: Record<string, string>): void {
+  const before = allData()
+  try {
+    write(next)
+  } catch (err) {
+    console.warn('could not replace the stored data', err)
+    write(before)
+    throw new Error("There isn't enough room in this browser for that. Nothing was changed.")
+  }
+  notify()
+}
+
+// Everything that changes goes before anything is written, so there's never more
+// stored than there will be at the end, and putting it back always fits.
+function write(data: Record<string, string>): void {
+  for (const [key, value] of Object.entries(allData())) {
+    if (data[key] !== value) localStorage.removeItem(key)
+  }
+  for (const [key, value] of Object.entries(data)) {
+    if (localStorage.getItem(key) == null) localStorage.setItem(key, value)
+  }
 }
 
 // ─── The old prefix ──────────────────────────────────────────────────────────

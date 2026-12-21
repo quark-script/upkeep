@@ -6,29 +6,19 @@ import {
 } from 'lucide-react'
 import { format, formatDistanceToNowStrict } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
-import { KEYS, PREFIX } from '../lib/storage'
+import { KEYS, replaceAll } from '../lib/storage'
 import { PageTitle, Card, Divider, SectionLabel } from '../components/ui'
 import { Sheet, Confirm } from '../components/Sheet'
 import { GitHubMark } from '../components/Navigation'
 import { reportToJSON, sessionsToCSV, measurementsToCSV, sleepToCSV, foodToCSV, buildWeeklyDigest } from '../lib/export'
-import { backupToJSON, markBackedUp, lastBackupAt, restoreBackup, type RestoreMode } from '../lib/backup'
+import { downloadBackup, restoreBackup, type RestoreMode } from '../lib/backup'
+import { downloadFile } from '../lib/download'
 import { snapshots, restoreSnapshot, discardSnapshot, migrationFailures, type SnapshotInfo } from '../lib/migrations'
-import { useToast } from '../lib/toast'
+import { count } from '../lib/text'
+import { toastAfterReload, useToast } from '../lib/toast'
 import CloudSync from '../components/CloudSync'
 import { markThisDeviceAuthoritative, signOutCloud } from '../lib/sync'
 import type { Session, MeasurementEntry, Profile } from '../lib/types'
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function downloadFile(content: string, filename: string, mime: string) {
-  const blob = new Blob([content], { type: mime })
-  const url  = URL.createObjectURL(blob)
-  const a    = document.createElement('a')
-  a.href     = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
-}
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
 
@@ -78,7 +68,7 @@ export default function Settings() {
   const [exported, setExported]   = useState<'json' | 'csv' | null>(null)
   const [digestDone, setDigestDone] = useState(false)
   const [pending, setPending] = useState<{ name: string; text: string } | null>(null)
-  const [backupAt, setBackupAt] = useState<number | null>(() => lastBackupAt())
+  const [backupAt] = useLocalStorage<number | null>(KEYS.LAST_BACKUP, null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   function saveName() {
@@ -91,9 +81,7 @@ export default function Settings() {
   }
 
   function handleBackup() {
-    downloadFile(backupToJSON(), `upkeep-backup-${format(new Date(), 'yyyy-MM-dd')}.json`, 'application/json')
-    markBackedUp()
-    setBackupAt(Date.now())
+    downloadBackup()
     toast({ message: 'Backup downloaded. Keep it somewhere off this device.' })
   }
 
@@ -106,38 +94,38 @@ export default function Settings() {
     }
   }
 
+  // What was there before a restore or a roll back is gone for good, so the cloud
+  // has to follow it: left alone, sync would merge its newer copy straight back in.
+  function startOver(replaced: boolean, message: string) {
+    if (replaced) markThisDeviceAuthoritative()
+    toastAfterReload(message)
+    window.location.href = '/'
+  }
+
   function handleRestore(mode: RestoreMode) {
     if (!pending) return
+    setPending(null)
     try {
-      const r = restoreBackup(pending.text, mode)
-      // Replace means "this is the truth now": without this, sync would merge
-      // the cloud's copy straight back in on the next load.
-      if (mode === 'replace') markThisDeviceAuthoritative()
-      setPending(null)
-      const parts = [
-        `${r.sessions} session${r.sessions === 1 ? '' : 's'}`,
-        `${r.measurements} measurement${r.measurements === 1 ? '' : 's'}`,
-      ]
-      // Reload so every screen re-reads storage from scratch.
-      sessionStorage.setItem('upkeep:restore-note', `Restored ${parts.join(' and ')}.`)
-      window.location.href = '/today'
+      const { sessions, measurements, other } = restoreBackup(pending.text, mode)
+      const brought = [
+        sessions && count(sessions, 'session'),
+        measurements && count(measurements, 'measurement'),
+        other && count(other, 'other record'),
+      ].filter(Boolean)
+      startOver(mode === 'replace', brought.length ? `Restored ${brought.join(', ')}.` : 'Nothing new in that backup.')
     } catch (err) {
-      setPending(null)
       toast({ message: err instanceof Error ? err.message : 'Restore failed.' })
     }
   }
 
   function handleRollBack(snap: SnapshotInfo) {
-    const ok = restoreSnapshot(snap.id)
     setConfirmRestore(null)
-    if (!ok) { toast({ message: "That restore point couldn't be read." }); return }
-    // A rollback is "this is the truth now"; without this, sync would merge the
-    // newer cloud copy straight back in.
-    markThisDeviceAuthoritative()
-    // Migrations run at startup, so the app has to come back up to re-apply them
-    // against the restored data.
-    sessionStorage.setItem('upkeep:restore-note', 'Rolled back to the earlier version.')
-    window.location.reload()
+    try {
+      restoreSnapshot(snap.id)
+      startOver(true, 'Rolled back to the earlier version.')
+    } catch (err) {
+      toast({ message: err instanceof Error ? err.message : 'Roll back failed.' })
+    }
   }
 
   async function handleDigest() {
@@ -147,31 +135,27 @@ export default function Settings() {
       setDigestDone(true)
       setTimeout(() => setDigestDone(false), 2000)
     } catch {
-      downloadFile(text, `upkeep-digest-${format(new Date(), 'yyyy-MM-dd')}.md`, 'text/markdown')
+      downloadFile(text, 'digest', 'md')
     }
   }
 
-  const sessionCount     = sessions.filter(s => s.finishedAt).length
-  const measurementCount = measurements.length
-  const firstDate        = sessions.length ? format(new Date(Math.min(...sessions.map(s => s.startedAt))), 'MMM yyyy') : null
+  const sessionCount = sessions.filter(s => s.finishedAt).length
+  const firstDate    = sessions.length ? format(new Date(Math.min(...sessions.map(s => s.startedAt))), 'MMM yyyy') : null
 
   function handleExportJSON() {
-    downloadFile(reportToJSON(), `upkeep-report-${format(new Date(), 'yyyy-MM-dd')}.json`, 'application/json')
+    downloadFile(reportToJSON(), 'report', 'json')
     setExported('json')
     setTimeout(() => setExported(null), 2000)
   }
 
   function handleExportCSV() {
-    const date = format(new Date(), 'yyyy-MM-dd')
-    const files = [
-      { name: `upkeep-sessions-${date}.csv`,     content: sessionsToCSV(sessions)    },
-      { name: `upkeep-measurements-${date}.csv`,  content: measurementsToCSV(measurements) },
-      { name: `upkeep-sleep-${date}.csv`,          content: sleepToCSV()               },
-      { name: `upkeep-food-${date}.csv`,           content: foodToCSV()                },
-    ]
-    files.forEach((f, i) => {
-      setTimeout(() => downloadFile(f.content, f.name, 'text/csv'), i * 350)
-    })
+    const files = {
+      sessions: sessionsToCSV(sessions),
+      measurements: measurementsToCSV(measurements),
+      sleep: sleepToCSV(),
+      food: foodToCSV(),
+    }
+    Object.entries(files).forEach(([name, content], i) => setTimeout(() => downloadFile(content, name, 'csv'), i * 350))
     setExported('csv')
     setTimeout(() => setExported(null), 2500)
   }
@@ -181,12 +165,8 @@ export default function Settings() {
     // would pull the cloud copy straight back after the wipe. Signing out
     // leaves the cloud backup untouched, as the dialog promises.
     try { await signOutCloud() } catch (err) { console.warn('[reset] sign-out failed', err) }
-    // Wipe every key this app owns, including any left under the old name
-    const toDelete = Object.keys(localStorage).filter(k => k.startsWith(PREFIX) || k.startsWith('gainz:'))
-    toDelete.forEach(k => localStorage.removeItem(k))
-    setShowReset(false)
-    // Reload to reinitialise state
-    window.location.href = '/today'
+    replaceAll({})
+    window.location.href = '/'
   }
 
   return (
@@ -217,7 +197,7 @@ export default function Settings() {
             </div>
             <Divider className="my-3.5" />
             <p className="font-mono text-[11px] text-text-dim tracking-[0.02em]">
-              {sessionCount} session{sessionCount === 1 ? '' : 's'} · {measurementCount} measurement{measurementCount === 1 ? '' : 's'}
+              {count(sessionCount, 'session')} · {count(measurements.length, 'measurement')}
               {firstDate ? ` · since ${firstDate}` : ''}
             </p>
           </Card>
