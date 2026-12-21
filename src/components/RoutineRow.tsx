@@ -1,5 +1,4 @@
-import type { ReactNode } from 'react'
-import { Check, Pencil, Plus } from 'lucide-react'
+import { Check, Pencil } from 'lucide-react'
 
 /** A medicine or a skincare step: tap to tick it off, the pencil to change it. */
 export function RoutineRow({ place, name, dose, detail, due, ticked, onTick, onEdit }: {
@@ -48,17 +47,5 @@ export function RoutineRow({ place, name, dose, detail, due, ticked, onTick, onE
         <Pencil size={13} strokeWidth={1.8} />
       </button>
     </div>
-  )
-}
-
-/** The line at the end of a list that adds to it. */
-export function AddRow({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      className="w-full py-3 px-[18px] bg-transparent flex items-center justify-center gap-2 text-text-dim font-sans text-[12px] uppercase tracking-[0.08em] font-medium cursor-pointer hover:text-text transition-colors"
-    >
-      <Plus size={12} strokeWidth={1.8} /> {children}
-    </button>
   )
 }

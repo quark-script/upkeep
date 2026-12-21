@@ -1,5 +1,5 @@
 import React from 'react'
-import { Search, X, type LucideIcon } from 'lucide-react'
+import { Plus, Search, X, type LucideIcon } from 'lucide-react'
 
 // ─── Card ──────────────────────────────────────────────────────────────────
 
@@ -122,6 +122,20 @@ export function Btn({ children, variant = 'primary', onClick, disabled, classNam
   )
 }
 
+// ─── AddRow ────────────────────────────────────────────────────────────────
+
+/** The line at the end of a list that adds to it. */
+export function AddRow({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full py-3 px-[18px] bg-transparent flex items-center justify-center gap-2 text-text-dim font-sans text-[12px] uppercase tracking-[0.08em] font-medium cursor-pointer hover:text-text transition-colors"
+    >
+      <Plus size={12} strokeWidth={1.8} /> {children}
+    </button>
+  )
+}
+
 // ─── Tabs ──────────────────────────────────────────────────────────────────
 
 /** A row of choices with one of them on. */
@@ -138,7 +152,7 @@ export function Tabs<T extends string>({ options, value, onChange }: {
           onClick={() => onChange(key)}
           aria-pressed={key === value}
           className={[
-            'flex-1 basis-0 min-w-0 py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.06em] cursor-pointer transition-colors',
+            'flex-auto px-1.5 py-2 rounded-card border font-sans text-[11px] font-semibold uppercase tracking-[0.06em] cursor-pointer transition-colors',
             key === value
               ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
               : 'bg-panel-inset border-[var(--color-panel-border)] text-text-dim',

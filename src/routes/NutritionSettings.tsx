@@ -5,11 +5,13 @@ import {
 } from 'lucide-react'
 import {
   targets, setTargets, clearTargets, userFoods, resolveFoods, saveFood, deleteFood,
-  setFoodPrefs, clearFoodPrefs, hasFoodPrefs, searchFoods,
+  clearFoodPrefs, hasFoodPrefs, searchFoods,
 } from '../lib/nutrition'
+import { toNumber } from '../lib/text'
 import { useToast } from '../lib/toast'
-import type { Food, MacroTargets, Macros } from '../lib/types'
-import { PageTitle, Card, Btn, Pill, Divider, SearchField, fieldClass } from '../components/ui'
+import type { Food, MacroTargets } from '../lib/types'
+import { PageTitle, Card, Btn, Pill, Divider, SearchField, SectionLabel } from '../components/ui'
+import { FoodForm } from '../components/FoodForm'
 import { Sheet, Confirm } from '../components/Sheet'
 
 const TARGET_FIELDS: { key: keyof MacroTargets; label: string; unit: string }[] = [
@@ -19,45 +21,20 @@ const TARGET_FIELDS: { key: keyof MacroTargets; label: string; unit: string }[] 
   { key: 'fat',     label: 'Fat',      unit: 'g' },
 ]
 
-type TargetForm = Record<keyof MacroTargets, string>
-
-function TargetEditor({ initial, onSaved }: {
-  initial: MacroTargets | null
-  onSaved: () => void
+function TargetEditor({ saved, onSave, onClear }: {
+  saved: MacroTargets | null
+  onSave: (targets: MacroTargets) => void
+  onClear: () => void
 }) {
-  const [form, setForm] = useState<TargetForm>({
-    kcal: initial ? String(initial.kcal) : '',
-    protein: initial ? String(initial.protein) : '',
-    carbs: initial ? String(initial.carbs) : '',
-    fat: initial ? String(initial.fat) : '',
-  })
-  const integer = (raw: string) => raw.trim() === '' ? Number.NaN : Number(raw)
-  const values: MacroTargets = {
-    kcal: integer(form.kcal),
-    protein: integer(form.protein),
-    carbs: integer(form.carbs),
-    fat: integer(form.fat),
-  }
-  const valid = Object.values(values).every(Number.isInteger) &&
-    values.kcal > 0 && values.protein >= 0 && values.carbs >= 0 && values.fat >= 0
-
-  const save = () => {
-    if (!valid) return
-    setTargets(values)
-    onSaved()
-  }
-
-  const clear = () => {
-    clearTargets()
-    setForm({ kcal: '', protein: '', carbs: '', fat: '' })
-    onSaved()
-  }
+  const [typed, setTyped] = useState<Partial<Record<keyof MacroTargets, string>>>({})
+  const text = (key: keyof MacroTargets) => typed[key] ?? saved?.[key].toString() ?? ''
+  const whole = (key: keyof MacroTargets) => Math.round(toNumber(text(key)) ?? NaN)
+  const values: MacroTargets = { kcal: whole('kcal'), protein: whole('protein'), carbs: whole('carbs'), fat: whole('fat') }
+  const valid = values.kcal > 0 && !Object.values(values).some(Number.isNaN)
 
   return (
     <div>
-      <p className="font-sans text-[11px] uppercase tracking-[0.12em] text-text-dim font-medium px-1 mb-2.5">
-        Daily targets
-      </p>
+      <SectionLabel>Daily targets</SectionLabel>
       <Card>
         <p className="font-sans text-[12.5px] text-text-dim leading-[18px] mb-4">
           Enter targets that fit your own plan. Upkeep will not estimate them for you.
@@ -67,14 +44,10 @@ function TargetEditor({ initial, onSaved }: {
             <label key={key} className="flex items-center gap-3">
               <span className="flex-1 font-sans text-[13.5px] text-text font-medium">{label}</span>
               <input
-                type="number"
                 inputMode="numeric"
-                min={key === 'kcal' ? 1 : 0}
-                step="1"
-                value={form[key]}
-                onChange={e => setForm(current => ({ ...current, [key]: e.target.value }))}
+                value={text(key)}
+                onChange={e => setTyped(t => ({ ...t, [key]: e.target.value }))}
                 placeholder="–"
-                aria-label={label}
                 className="w-[92px] bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-2 font-mono text-[16px] text-center text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors"
               />
               <span className="font-mono text-[11px] text-text-faint uppercase w-[34px]">{unit}</span>
@@ -82,114 +55,13 @@ function TargetEditor({ initial, onSaved }: {
           ))}
         </div>
         <div className="flex gap-2 mt-4">
-          <Btn onClick={save} disabled={!valid} className="flex-1">
-            {initial ? 'Save targets' : 'Set targets'}
+          {saved && <Btn variant="secondary" onClick={() => { setTyped({}); onClear() }}>Clear</Btn>}
+          <Btn className="flex-1" disabled={!valid} onClick={() => { setTyped({}); onSave(values) }}>
+            Save targets
           </Btn>
-          {initial && <Btn variant="secondary" onClick={clear}>Clear</Btn>}
         </div>
       </Card>
     </div>
-  )
-}
-
-// ─── Food editor ─────────────────────────────────────────────────────────────
-
-function FoodEditor({ food, onSaved, onClose }: {
-  food: Food
-  onSaved: () => void
-  onClose: () => void
-}) {
-  const [name, setName] = useState(food.name)
-  const [per100, setPer100] = useState({
-    kcal: String(food.per100.kcal), protein: String(food.per100.protein),
-    carbs: String(food.per100.carbs), fat: String(food.per100.fat),
-  })
-  const [servings, setServings] = useState(
-    food.servings.map(s => ({ ...s, gramsRaw: String(s.grams) })))
-
-  const n = (v: string) => { const x = parseFloat(v); return Number.isFinite(x) && x >= 0 ? x : 0 }
-  const macros: Macros = {
-    kcal: n(per100.kcal), protein: n(per100.protein), carbs: n(per100.carbs), fat: n(per100.fat),
-  }
-  const derived = macros.protein * 4 + macros.carbs * 4 + macros.fat * 9
-  const mismatch = macros.kcal > 0 && Math.abs(derived - macros.kcal) > Math.max(20, macros.kcal * 0.2)
-
-  const save = () => {
-    const patch = {
-      name: name.trim() || food.name,
-      per100: macros,
-      servings: servings
-        .filter(s => s.label.trim() && n(s.gramsRaw) > 0)
-        .map(({ gramsRaw, ...s }) => ({ ...s, grams: n(gramsRaw) })),
-      // Completing the numbers is exactly what clears the flag.
-      needsReview: macros.kcal === 0 && macros.protein === 0,
-    }
-    // A seed food is corrected through the overlay, never by writing a second
-    // record: `resolveFoods` lists SEED_FOODS first, so a saved copy sharing a
-    // seed id would be shadowed and the edit would silently vanish.
-    if (food.source === 'seed') setFoodPrefs(food.id, patch)
-    else saveFood({ ...food, ...patch })
-    onSaved()
-    onClose()
-  }
-
-  return (
-    <Sheet title={food.name} onClose={onClose}>
-      <div className="overflow-y-auto px-5 pb-7 flex flex-col gap-3">
-        <input value={name} onChange={e => setName(e.target.value)} placeholder="Food name" className={fieldClass} />
-
-        <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mt-1">Per 100 g</p>
-        <div className="grid grid-cols-4 gap-2">
-          {(['kcal', 'protein', 'carbs', 'fat'] as const).map(k => (
-            <div key={k}>
-              <input
-                inputMode="decimal"
-                value={per100[k]}
-                onChange={e => setPer100(p => ({ ...p, [k]: e.target.value }))}
-                className="w-full bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2 py-2.5 font-mono text-[16px] text-text text-center outline-none focus:border-accent transition-colors"
-              />
-              <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.06em] text-center mt-1">{k}</p>
-            </div>
-          ))}
-        </div>
-        {mismatch && (
-          <p className="flex items-start gap-1.5 font-sans text-[11.5px] text-warn leading-[15px]">
-            <AlertTriangle size={12} strokeWidth={1.8} className="shrink-0 mt-0.5" />
-            These work out to {Math.round(derived)} kcal. Save anyway if the label disagrees.
-          </p>
-        )}
-
-        <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mt-1">Portions</p>
-        {servings.map((s, i) => (
-          <div key={s.id} className="flex gap-2">
-            <input
-              value={s.label}
-              onChange={e => setServings(v => v.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
-              className={`${fieldClass} flex-1`}
-            />
-            <input
-              inputMode="decimal"
-              value={s.gramsRaw}
-              onChange={e => setServings(v => v.map((x, j) => (j === i ? { ...x, gramsRaw: e.target.value } : x)))}
-              className={`${fieldClass} w-[84px] text-center`}
-            />
-          </div>
-        ))}
-
-        <div className="flex gap-2">
-          <Btn onClick={save} className="flex-1">Save food</Btn>
-          {food.source === 'seed' && hasFoodPrefs(food.id) && (
-            <Btn
-              variant="secondary"
-              onClick={() => { clearFoodPrefs(food.id); onSaved(); onClose() }}
-              className="flex-1"
-            >
-              Reset to default
-            </Btn>
-          )}
-        </div>
-      </div>
-    </Sheet>
   )
 }
 
@@ -219,6 +91,17 @@ export default function NutritionSettings() {
     return [...hits.filter(f => f.source === 'custom'), ...hits.filter(f => f.source !== 'custom')]
   }, [mine, all, query, version])
 
+  const put = (value: MacroTargets, message: string) => { setTargets(value); bump(); toast({ message }) }
+
+  const clear = () => {
+    clearTargets()
+    bump()
+    toast({
+      message: 'Targets cleared',
+      actionLabel: 'Undo',
+      onAction: () => { if (t) put(t, 'Targets restored') },
+    })
+  }
 
   return (
     <>
@@ -232,14 +115,12 @@ export default function NutritionSettings() {
 
         <PageTitle kicker="Settings" title="Nutrition." />
 
-        <TargetEditor key={version} initial={t} onSaved={bump} />
+        <TargetEditor saved={t} onSave={value => put(value, 'Targets saved')} onClear={clear} />
 
         {/* ── Needs review ── */}
         {review.length > 0 && (
           <div>
-            <p className="font-sans text-[11px] uppercase tracking-[0.12em] text-text-dim font-medium px-1 mb-2.5">
-              Needs review · {review.length}
-            </p>
+            <SectionLabel>Needs review · {review.length}</SectionLabel>
             <Card noPad>
               {review.map((f, i) => (
                 <div key={f.id}>
@@ -266,9 +147,7 @@ export default function NutritionSettings() {
 
         {/* ── Your foods ── */}
         <div>
-          <p className="font-sans text-[11px] uppercase tracking-[0.12em] text-text-dim font-medium px-1 mb-2.5">
-            Food library · {all.length}{mine.length > 0 ? ` · ${mine.length} yours` : ''}
-          </p>
+          <SectionLabel>Food library · {all.length}{mine.length > 0 ? ` · ${mine.length} yours` : ''}</SectionLabel>
 
           <SearchField value={query} onChange={setQuery} placeholder="Search foods…" className="bg-panel mb-2.5" />
           <Card noPad>
@@ -310,7 +189,23 @@ export default function NutritionSettings() {
       </div>
 
       {editing && (
-        <FoodEditor food={editing} onSaved={bump} onClose={() => setEditing(null)} />
+        <Sheet title={editing.name} onClose={() => setEditing(null)}>
+          <FoodForm
+            food={editing}
+            onSave={food => {
+              if (!saveFood(food)) return
+              bump()
+              setEditing(null)
+              toast({ message: `${food.name} saved` })
+            }}
+          >
+            {editing.source === 'seed' && hasFoodPrefs(editing.id) && (
+              <Btn variant="secondary" onClick={() => { clearFoodPrefs(editing.id); bump(); setEditing(null) }}>
+                Reset
+              </Btn>
+            )}
+          </FoodForm>
+        </Sheet>
       )}
 
       {confirmDelete && (

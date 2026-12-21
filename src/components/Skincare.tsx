@@ -7,8 +7,8 @@ import { inOrder, isDue, placeStep, whenLabel, type Ticks } from '../lib/routine
 import { count } from '../lib/text'
 import { useToast } from '../lib/toast'
 import type { SkinKind, SkinRoutine, SkinStep } from '../lib/types'
-import { Btn, Card, CardHeader, Field, fieldClass, Pill, Tabs } from './ui'
-import { AddRow, RoutineRow } from './RoutineRow'
+import { AddRow, Btn, Card, CardHeader, Field, fieldClass, Pill, Tabs } from './ui'
+import { RoutineRow } from './RoutineRow'
 import { ScheduleEditor } from './ScheduleEditor'
 import { Sheet, SheetBody, SheetFooter } from './Sheet'
 

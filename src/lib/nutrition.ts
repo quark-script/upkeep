@@ -28,10 +28,19 @@ export function foodById(id: string): Food | undefined {
   return resolveFoods().find(f => f.id === id)
 }
 
-export function saveFood(food: Food): void {
+/**
+ * Save a food: one of yours as it is, a built-in one as your corrections to it.
+ * Built-in foods come first in `resolveFoods`, so a copy under the same id would
+ * never be seen.
+ */
+export function saveFood(food: Food): boolean {
+  if (food.source === 'seed') {
+    const { name, brand, per100, servings, defaultServingId, needsReview } = food
+    return setFoodPrefs(food.id, { name, brand, per100, servings, defaultServingId, needsReview })
+  }
   const foods = userFoods()
-  const i = foods.findIndex(f => f.id === food.id)
-  writeJSON(KEYS.FOODS, i >= 0 ? foods.map((f, n) => (n === i ? food : f)) : [...foods, food])
+  const known = foods.some(f => f.id === food.id)
+  return writeJSON(KEYS.FOODS, known ? foods.map(f => (f.id === food.id ? food : f)) : [...foods, food])
 }
 
 /** Removes a user food. Past entries keep their own name and macros. */
@@ -39,9 +48,9 @@ export function deleteFood(id: string): void {
   writeJSON(KEYS.FOODS, userFoods().filter(f => f.id !== id))
 }
 
-export function setFoodPrefs(id: string, patch: Partial<Food>): void {
+export function setFoodPrefs(id: string, patch: Partial<Food>): boolean {
   const prefs = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
-  writeJSON(KEYS.FOOD_PREFS, { ...prefs, [id]: { ...prefs[id], ...patch } })
+  return writeJSON(KEYS.FOOD_PREFS, { ...prefs, [id]: { ...prefs[id], ...patch } })
 }
 
 /** True when the user has corrected this food's data. */
@@ -133,6 +142,30 @@ export function macrosFor(
   }
 }
 
+/** The food behind an entry, or one made from the entry's own numbers if it was deleted since. */
+export function foodOf(entry: FoodEntry): Food {
+  const known = foodById(entry.foodId)
+  if (known) return known
+  const per100 = (n: number) => (entry.grams > 0 ? (n * 100) / entry.grams : 0)
+  const { kcal, protein, carbs, fat } = entry.macros
+  return {
+    id: entry.foodId,
+    name: entry.name,
+    per100: { kcal: per100(kcal), protein: per100(protein), carbs: per100(carbs), fat: per100(fat) },
+    servings: [{ id: '100-g', label: '100 g', grams: 100 }],
+    defaultServingId: '100-g',
+    source: 'custom',
+    createdAt: entry.at,
+  }
+}
+
+/** The portion an entry was logged with, or its weight if that portion is gone. */
+export function portionOf(entry: FoodEntry, food: Food): { servingId?: string; qty: number } {
+  return food.servings.some(s => s.id === entry.servingId)
+    ? { servingId: entry.servingId, qty: entry.qty }
+    : { qty: entry.grams }
+}
+
 // ─── A day's entries ─────────────────────────────────────────────────────────
 
 export function dayEntries(date: string): FoodEntry[] {
@@ -152,7 +185,9 @@ export function touchFood(id: string): void {
   // millisecond would otherwise tie, and "most recently used" would order them
   // arbitrarily, which is exactly what happens when someone taps three Recent
   // tiles in a row.
-  const latest = resolveFoods().reduce((max, f) => Math.max(max, f.lastUsedAt ?? 0), 0)
+  const foods = resolveFoods()
+  if (!foods.some(f => f.id === id)) return   // deleted since it was logged
+  const latest = foods.reduce((max, f) => Math.max(max, f.lastUsedAt ?? 0), 0)
   const at = Math.max(Date.now(), latest + 1)
   const own = userFoods().find(f => f.id === id)
   if (own) saveFood({ ...own, lastUsedAt: at })
@@ -171,13 +206,23 @@ export function isMigratedDay(date: string): boolean {
   return entries.length > 0 && entries.every(e => e.migrated)
 }
 
-export function dayMacros(date: string): Macros {
-  return dayEntries(date).reduce<Macros>((a, e) => ({
+/** From the entries themselves, never the foods: correcting a food must not rewrite what was eaten. */
+export function sumMacros(entries: FoodEntry[]): Macros {
+  return entries.reduce<Macros>((a, e) => ({
     kcal: a.kcal + e.macros.kcal,
     protein: r1(a.protein + e.macros.protein),
     carbs: r1(a.carbs + e.macros.carbs),
     fat: r1(a.fat + e.macros.fat),
   }), { ...ZERO })
+}
+
+export function dayMacros(date: string): Macros {
+  return sumMacros(dayEntries(date))
+}
+
+/** A day's calories against the target. Up to 5% more is still a hit. */
+export function kcalStatus(kcal: number, target: number): 'under' | 'hit' | 'over' {
+  return kcal < target ? 'under' : kcal <= target * 1.05 ? 'hit' : 'over'
 }
 
 export const MEAL_SLOTS: MealSlot[] = ['breakfast', 'lunch', 'snack', 'dinner']
