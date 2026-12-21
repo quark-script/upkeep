@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { todayKey } from './date'
 import { buildReport, buildWeeklyDigest, foodToCSV, measurementsToCSV, sleepToCSV } from './export'
 import { withReadings } from './measurements'
 import { KEYS, readJSON, writeJSON } from './storage'
@@ -42,10 +43,12 @@ describe('the JSON report', () => {
     ])
   })
 
-  it('calls a medicine missed only once it was started', () => {
-    const log = buildReport().medicines.log
-    expect(log[0]).toEqual({ date: '2026-02-27', taken: ['Painkiller'], missed: [] })
-    expect(log[2]).toEqual({ date: '2026-03-02', taken: [], missed: ['Omega 3 1 cap'] })
+  it('calls a medicine missed only once it was started and the day is over', () => {
+    const day = (date: string) => buildReport().medicines.log.find(d => d.date === date)
+    expect(day('2026-02-27')).toEqual({ date: '2026-02-27', taken: ['Painkiller'], missed: [] })
+    expect(day('2026-03-02')).toEqual({ date: '2026-03-02', taken: [], missed: ['Omega 3 1 cap'] })
+    writeJSON(KEYS.medsDay(todayKey()), { n: true })
+    expect(day(todayKey())).toEqual({ date: todayKey(), taken: ['Painkiller'], missed: [] })
   })
 })
 

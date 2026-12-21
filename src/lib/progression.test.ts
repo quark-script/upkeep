@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { prefillFor, stalledLift } from './progression'
+import { overshooting, prefillFor, stalledLift, suggestedRange } from './progression'
 import { memoryStorage } from './__fixtures__/memoryStorage'
 import type { Exercise, Session, SetEntry } from './types'
 
@@ -65,4 +65,13 @@ describe('a stalled lift', () => {
     expect(stalledLift([bench], history(sets(60, 10), sets(60, 10), sets(60, 10))))
       .toMatchObject({ bump: { to: 62.5 } })
   })
+})
+
+it('suggests the range a lift is really done in, counted the same way', () => {
+  vi.stubGlobal('localStorage', memoryStorage())
+  const past = [1, 2, 3].map(day => session(day, sets(60, 75)))
+  expect(overshooting(press, past)).toBe(true)
+  expect(suggestedRange(press, past)).toBe('75–77')
+  expect(suggestedRange({ ...press, defaultReps: '30–60s' }, past)).toBe('75–105s')
+  expect(suggestedRange({ ...press, defaultReps: '10–12 ea' }, past)).toBe('75–77 ea')
 })

@@ -208,5 +208,6 @@ export function suggestedRange(ex: Exercise, sessions: Session[]): string | null
   if (reps.length === 0) return null
   const lowest = Math.min(...reps)
   const width = range.max - range.min
-  return `${lowest}–${lowest + (width || 2)}`
+  // Keeps what it counts, like the "s" in "30–60s".
+  return ex.defaultReps.replace(/\d+(\D+\d+)?/, `${lowest}–${lowest + (width || 2)}`)
 }

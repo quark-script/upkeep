@@ -90,6 +90,8 @@ export function buildReport() {
       })),
     }))
 
+  // What's still open today isn't missed yet.
+  const today = todayKey()
   const meds = readJSON<Medicine[]>(KEYS.MEDICINES, [])
   const skin = readJSON<SkinStep[]>(KEYS.SKINCARE, [])
   const medName = new Map(meds.map(m => [m.id, m.dose ? `${m.name} ${m.dose}` : m.name]))
@@ -100,7 +102,7 @@ export function buildReport() {
       date,
       taken: Object.entries(value).filter(([, v]) => v).map(([id]) => medName.get(id) ?? id),
       missed: meds
-        .filter(m => isDue(m, date) && !value[m.id])
+        .filter(m => date < today && isDue(m, date) && !value[m.id])
         .map(m => medName.get(m.id) ?? m.id),
     }))
 
@@ -109,7 +111,7 @@ export function buildReport() {
       date,
       done: Object.entries(value).filter(([, v]) => v).map(([id]) => skinName.get(id) ?? id),
       skipped: skin
-        .filter(s => isDue(s, date) && !value[s.id])
+        .filter(s => date < today && isDue(s, date) && !value[s.id])
         .map(s => `${skinName.get(s.id) ?? s.id} (${s.routine.toUpperCase()})`),
     }))
 

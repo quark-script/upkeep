@@ -2,14 +2,14 @@ import { useMemo } from 'react'
 import { differenceInCalendarDays, format, startOfWeek } from 'date-fns'
 import { Apple, Trophy } from 'lucide-react'
 import { COMPOUND_IDS, MUSCLE_LABELS } from '../lib/data'
-import { exerciseById, resolveLibrary } from '../lib/library'
+import { exerciseById } from '../lib/library'
 import { lastDays, parseKey } from '../lib/date'
 import { useLogDate } from '../lib/dateContext'
 import { change, readings, TAPE_FIELDS, type MeasureKey } from '../lib/measurements'
 import { KEYS, readJSON } from '../lib/storage'
 import { dayMacros, targets, isMigratedDay } from '../lib/nutrition'
 import {
-  bestE1RM, exerciseName, finished, formatScore, latestBodyWeightKg, logUnit, prEvents, setVolume,
+  bestE1RM, exerciseName, finished, formatScore, latestBodyWeightKg, logUnit, prEvents,
 } from '../lib/stats'
 import { count, signed } from '../lib/text'
 import type { Session, MeasurementEntry, Macros, MuscleGroup } from '../lib/types'
@@ -220,12 +220,6 @@ export function StrengthSection({ sessions }: { sessions: Session[] }) {
 
 // ─── Muscle-group balance ───────────────────────────────────────────────────────
 
-// Built per call, not at import time: custom lifts carry groups too, and a
-// module-level map would leave every one of them out of the balance chart.
-function groupsById(): Map<string, MuscleGroup[]> {
-  return new Map(resolveLibrary().filter(e => e.groups?.length).map(e => [e.id, e.groups!]))
-}
-
 const GROUP_ORDER: MuscleGroup[] = ['chest', 'back', 'shoulders', 'arms', 'legs', 'core']
 
 const BALANCE_WEEKS = 4
@@ -234,42 +228,24 @@ const BALANCE_WEEKS = 4
 // drift: chest and arms every session, legs and core quietly skipped.
 export function MuscleBalance({ sessions }: { sessions: Session[] }) {
   const { today } = useLogDate()
-  const bw = latestBodyWeightKg()
   const start = startOfWeek(parseKey(today), { weekStartsOn: 1 })
   start.setDate(start.getDate() - 7 * (BALANCE_WEEKS - 1))
 
-  const byId = groupsById()
-  const totals = new Map<MuscleGroup, { volume: number; sets: number }>(
-    GROUP_ORDER.map(g => [g, { volume: 0, sets: 0 }]),
-  )
-  let anyWork = false
-
-  for (const s of sessions) {
-    if (!s.finishedAt || parseKey(s.date) < start) continue
+  const sets = new Map<MuscleGroup, number>()
+  for (const s of finished(sessions).filter(s => parseKey(s.date) >= start)) {
     for (const ex of s.exercises) {
-      const groups = byId.get(ex.exerciseId)
-      if (!groups) continue                       // lift with no group tagged
-      const unit = logUnit(ex)
-      const done = ex.sets.filter(st => st.done)
-      if (done.length === 0) continue
-      const volume = done.reduce((a, st) => a + setVolume(st, unit, bw), 0)
-      anyWork = true
-      for (const g of groups) {
-        const t = totals.get(g)!
-        t.volume += volume / groups.length
-        t.sets += done.length / groups.length
-      }
+      const done = ex.sets.filter(st => st.done).length
+      // Shared between a lift's groups. One without any isn't counted.
+      const groups = exerciseById(ex.exerciseId)?.groups ?? []
+      for (const g of groups) sets.set(g, (sets.get(g) ?? 0) + done / groups.length)
     }
   }
 
-  if (!anyWork) return null
+  const rows = GROUP_ORDER.map(group => ({ group, sets: sets.get(group) ?? 0 }))
+  if (rows.every(r => r.sets === 0)) return null
 
-  const rows = GROUP_ORDER.map(g => ({ group: g, ...totals.get(g)! }))
-  const maxSets = Math.max(...rows.map(r => r.sets), 1)
-  const worked = rows.filter(r => r.sets > 0)
-  const laggard = worked.length === GROUP_ORDER.length
-    ? rows.reduce((min, r) => (r.sets < min.sets ? r : min))
-    : rows.find(r => r.sets === 0) ?? null
+  const maxSets = Math.max(...rows.map(r => r.sets))
+  const laggard = rows.reduce((min, r) => (r.sets < min.sets ? r : min))
 
   return (
     <div>
@@ -278,7 +254,7 @@ export function MuscleBalance({ sessions }: { sessions: Session[] }) {
         <div className="flex flex-col gap-2.5">
           {rows.map(r => {
             const pct = (r.sets / maxSets) * 100
-            const lagging = laggard?.group === r.group
+            const lagging = r === laggard
             return (
               <div key={r.group} className="flex items-center gap-2.5">
                 <span className="font-sans text-[12px] text-text-dim w-[68px] shrink-0">
@@ -291,20 +267,18 @@ export function MuscleBalance({ sessions }: { sessions: Session[] }) {
                   />
                 </div>
                 <span className="font-mono text-[11px] text-text-dim tracking-[-0.01em] w-[54px] text-right shrink-0">
-                  {Math.round(r.sets)} sets
+                  {count(Math.round(r.sets), 'set')}
                 </span>
               </div>
             )
           })}
         </div>
-        {laggard && (
-          <p className="font-sans text-[12px] text-text-dim leading-[18px] mt-3.5 pt-3 border-t border-[var(--color-divider)]">
-            <span className="text-warn font-medium">{MUSCLE_LABELS[laggard.group]}</span>{' '}
-            {laggard.sets === 0
-              ? `had no logged sets in ${BALANCE_WEEKS} weeks.`
-              : `is your least-trained group: ${Math.round(laggard.sets)} sets in ${BALANCE_WEEKS} weeks.`}
-          </p>
-        )}
+        <p className="font-sans text-[12px] text-text-dim leading-[18px] mt-3.5 pt-3 border-t border-[var(--color-divider)]">
+          <span className="text-warn font-medium">{MUSCLE_LABELS[laggard.group]}</span>{' '}
+          {laggard.sets === 0
+            ? `had no logged sets in ${BALANCE_WEEKS} weeks.`
+            : `is your least-trained group: ${count(Math.round(laggard.sets), 'set')} in ${BALANCE_WEEKS} weeks.`}
+        </p>
       </Card>
     </div>
   )
