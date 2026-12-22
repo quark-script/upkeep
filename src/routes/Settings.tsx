@@ -212,7 +212,7 @@ export default function Settings() {
         )}
 
         {/* ── Cloud backup ── */}
-        <CloudSync onRestore={(name, text) => setPending({ name, text })} />
+        <CloudSync />
 
         {/* ── Backup and export ── */}
         <div>

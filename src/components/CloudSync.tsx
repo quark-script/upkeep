@@ -1,21 +1,16 @@
 import { useState, type FormEvent } from 'react'
-import { Cloud, CloudOff, Download, LogOut } from 'lucide-react'
+import { Cloud, CloudOff, LogOut } from 'lucide-react'
 import { ActionRow, Btn, Card, SectionLabel, fieldClass } from './ui'
 import { ago } from '../lib/date'
 import { count } from '../lib/text'
 import { useToast } from '../lib/toast'
 import { requestSignInCode, verifySignInCode } from '../lib/supabase'
-import { useSyncStatus, fetchCloudBackup, signOutCloud, type SyncStatus } from '../lib/sync'
+import { useSyncStatus, signOutCloud, type SyncStatus } from '../lib/sync'
 
 const messageOf = (err: unknown) => err instanceof Error ? err.message : "That didn't work."
 
-/**
- * Sign-in and status for the cloud replica.
- *
- * Restoring is handed back to Settings rather than done here, so the cloud copy
- * goes through the same confirm-then-restore path as a backup file.
- */
-export default function CloudSync({ onRestore }: { onRestore: (name: string, text: string) => void }) {
+/** Sign-in and status for the cloud replica. */
+export default function CloudSync() {
   const status = useSyncStatus()
   return (
     <div>
@@ -25,7 +20,7 @@ export default function CloudSync({ onRestore }: { onRestore: (name: string, tex
           <ActionRow icon={CloudOff} label="Not set up" sub="This copy of Upkeep has no cloud. Backup files still work." />
         </Card>
       ) : status.signedIn ? (
-        <SignedIn status={status} onRestore={onRestore} />
+        <SignedIn status={status} />
       ) : (
         <SignIn />
       )}
@@ -33,14 +28,15 @@ export default function CloudSync({ onRestore }: { onRestore: (name: string, tex
   )
 }
 
-function SignedIn({ status, onRestore }: { status: SyncStatus; onRestore: (name: string, text: string) => void }) {
+function SignedIn({ status }: { status: SyncStatus }) {
   const toast = useToast()
   const [working, setWorking] = useState(false)
 
-  async function run(task: () => Promise<void>) {
+  async function handleSignOut() {
     setWorking(true)
     try {
-      await task()
+      await signOutCloud()
+      toast({ message: 'Signed out. This device keeps its data.' })
     } catch (err) {
       toast({ message: messageOf(err) })
     } finally {
@@ -60,20 +56,10 @@ function SignedIn({ status, onRestore }: { status: SyncStatus; onRestore: (name:
       <Card noPad className="divide-y divide-[var(--color-divider)]">
         <ActionRow icon={status.error ? CloudOff : Cloud} label={status.email ?? 'Signed in'} sub={state} />
         <ActionRow
-          icon={Download}
-          label="Restore from cloud"
-          sub="Merge into what's here, or replace it"
-          onClick={() => void run(async () => onRestore('cloud backup', await fetchCloudBackup()))}
-          disabled={working}
-        />
-        <ActionRow
           icon={LogOut}
           label="Sign out"
           sub="Stops backing up this device"
-          onClick={() => void run(async () => {
-            await signOutCloud()
-            toast({ message: 'Signed out. This device keeps its data.' })
-          })}
+          onClick={() => void handleSignOut()}
           danger
           disabled={working}
         />

@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { PREFIX, KEYS, changedOutside, deviceOnly } from './storage'
-import { backupToJSON } from './backup'
 import { fingerprint, hashValue, merge3, type Base } from './merge'
 import { inPlainWords, supabase } from './supabase'
 
@@ -582,25 +581,6 @@ export function sync(reason: Reason = 'push'): Promise<void> {
     running = null
   })
   return running
-}
-
-// ─── Restore ─────────────────────────────────────────────────────────────────
-
-/**
- * Pull the cloud copy as a backup file.
- *
- * Deliberately returns the same JSON shape the Download-backup button produces,
- * so restoring from the cloud goes through the existing `restoreBackup()`.
- */
-export async function fetchCloudBackup(): Promise<string> {
-  if (!supabase || !currentUser) throw new Error('Not signed in.')
-
-  const data: Record<string, string> = {}
-  for (const row of await fetchRows(currentUser.id, null)) {
-    if (!row.deleted && typeof row.raw === 'string') data[row.key] = row.raw
-  }
-  if (Object.keys(data).length === 0) throw new Error('Nothing backed up to this account yet.')
-  return backupToJSON(data)
 }
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────

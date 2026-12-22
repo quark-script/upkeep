@@ -28,13 +28,13 @@ interface RestoreResult {
 
 // A copy of every value as it's stored. The JSON and CSV reports are for reading;
 // this is the one that can put the app back the way it was.
-export function backupToJSON(data = portable(allData())): string {
+export function backupToJSON(): string {
   const file: BackupFile = {
     app: 'Upkeep',
     kind: 'upkeep-backup',
     version: 1,
     exportedAt: new Date().toISOString(),
-    data,
+    data: portable(allData()),
   }
   return JSON.stringify(file, null, 2)
 }
