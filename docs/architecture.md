@@ -56,9 +56,10 @@ Each cycle is pull, merge, push ([`src/lib/sync.ts`](../src/lib/sync.ts)):
 
 Search ([`src/lib/search.ts`](../src/lib/search.ts)) looks through your own foods and a built-in
 table of common Indian foods with macros per 100 g ([`src/lib/foods.ts`](../src/lib/foods.ts)). It
-forgives spelling, word order and a word no food has. Each food has household servings ("1 bowl",
-"1 katori") as gram weights. An entry stores its grams and macros when logged, so correcting a
-food later changes only what comes after.
+forgives spelling, word order and a word no food has, and finds each of several foods, as in
+"eggs + bread" or just "eggs bread". Each food has household servings ("1 bowl", "1 katori") as gram
+weights. An entry stores its grams and macros when logged, so correcting a food later changes only
+what comes after.
 
 The numbers of plain foods are from the USDA's food table (Standard Reference 28, public domain),
 each with the number it has there. A dish has none of its own: it's worked out from a typical home

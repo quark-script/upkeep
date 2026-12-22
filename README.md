@@ -25,7 +25,8 @@ Built with React, TypeScript, Tailwind CSS and [Supabase](https://supabase.com).
 - **Food**: calories and macros against targets you set, from 400 common Indian foods and dishes
   in servings such as "1 katori". Each shows where its numbers are from, and you can enter your own
   recipe and the size of your katori instead. Your usual foods come first, in the amount from last
-  time, and a past meal can be logged again in two taps
+  time, a search finds several at once ("eggs + bread + milk"), and a past meal can be logged again
+  in two taps
 - **What you burn**: worked out from your own food and weight after four to six weeks, as a range,
   with a calorie target to lose, keep or gain. It's a suggestion: only you change your target
 - **Sleep**: phone away, in bed and awake, and how rested you felt

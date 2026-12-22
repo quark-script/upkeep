@@ -7,7 +7,7 @@ import { newId } from '../lib/id'
 import {
   foodOf, habits, JUST_CALORIES, MEAL_SLOTS, newEntry, pastMeals, saveFood, SLOT_LABELS, slotForNow, sumMacros,
 } from '../lib/nutrition'
-import { searchFoods } from '../lib/search'
+import { searchFoods, stillToFind } from '../lib/search'
 import { toNumber } from '../lib/text'
 import { useToast } from '../lib/toast'
 import type { Food, FoodEntry, MealSlot } from '../lib/types'
@@ -96,12 +96,16 @@ export function FoodSheet({ date, slot: firstSlot, entry: editing, onClose }: {
   const rows = (searching ? found : usual).map(e => added.find(a => a.foodId === e.foodId && a.slot === slot) ?? e)
   const others = searching ? [] : added.filter(a => !rows.includes(a))
 
+  const markAdded = (entry: FoodEntry) => {
+    setAddedIds(ids => [...ids, entry.id])
+    setQuery(stillToFind(query, [entry, ...added].map(e => e.foodId), { eaten }))
+  }
+
   const save = (entry: FoodEntry) => {
     if (!put({ ...entry, slot })) return
     if (editing) return onClose()
-    setAddedIds(ids => [...ids, entry.id])
+    markAdded(entry)
     setOpen(null)
-    setQuery('')
   }
 
   const repeat = (meal: FoodEntry[]) => {
@@ -172,7 +176,7 @@ export function FoodSheet({ date, slot: firstSlot, entry: editing, onClose }: {
         {/* The keyboard would cover the usual foods, so it waits until there is nothing else to pick. */}
         <SearchField
           data-autofocus={usual.length === 0 || undefined}
-          value={query} onChange={setQuery} placeholder="Search foods…"
+          value={query} onChange={setQuery} placeholder="Search, like eggs + bread"
         />
       </div>
 
@@ -213,9 +217,7 @@ export function FoodSheet({ date, slot: firstSlot, entry: editing, onClose }: {
             onOpen={() => setOpen(entry)}
             onToggle={() => {
               if (added.includes(entry)) return remove(entry.id)
-              if (!put({ ...entry, at: Date.now() })) return
-              setAddedIds(ids => [...ids, entry.id])
-              setQuery('')
+              if (put({ ...entry, at: Date.now() })) markAdded(entry)
             }}
           />
         ))}

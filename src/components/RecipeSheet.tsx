@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { newId } from '../lib/id'
 import { foodById, foodOf, macrosFor, newPortion } from '../lib/nutrition'
 import { cook, piecesOf, r1, unitsOf } from '../lib/recipe'
-import { searchFoods } from '../lib/search'
+import { searchFoods, stillToFind } from '../lib/search'
 import { times, toNumber } from '../lib/text'
 import type { Food, Portion } from '../lib/types'
 import { Btn, Chip, Field, fieldClass, SearchField } from './ui'
@@ -46,7 +46,7 @@ export function RecipeSheet({ food, name: initialName = '', onSave, onBack, onCl
   const put = (entry: Portion) => {
     setIngredients(list => (list.some(i => i.id === entry.id) ? list.map(i => (i.id === entry.id ? entry : i)) : [...list, entry]))
     setOpen(null)
-    setQuery('')
+    setQuery(stillToFind(query, [entry, ...ingredients].map(i => i.foodId), { cooking: true }))
   }
   const remove = (entry: Portion) => setIngredients(list => list.filter(i => i.id !== entry.id))
 
