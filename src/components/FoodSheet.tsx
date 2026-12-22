@@ -67,14 +67,10 @@ function PortionStep({ food, entry, slot: defaultSlot, onSave, onBack }: {
   const setQty = (n: number) => setPortion({ servingId, qty: Math.round(n * 100) / 100 })
   const typed = useNumberField(qty, n => { if (n > 0) setQty(n) })
 
-  // Switching between a portion and a weight keeps the amount: "1 bowl" becomes
-  // "150 g", not "1 g".
+  // A portion means one of it, as its button says. Switching to a weight keeps the
+  // amount: "1 bowl" becomes "150 g", not "1 g".
   const measureBy = (id: string | undefined) => {
-    const next = food.servings.find(s => s.id === id)
-    setPortion({
-      servingId: id,
-      qty: next ? Math.max(0.5, Math.round((grams / next.grams) * 2) / 2) : Math.max(1, Math.round(grams)),
-    })
+    if (id !== servingId) setPortion({ servingId: id, qty: id ? 1 : Math.max(1, Math.round(grams)) })
   }
 
   const stepBtn = 'w-11 h-11 rounded-card flex items-center justify-center bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer text-text-dim disabled:opacity-30 disabled:cursor-not-allowed'
