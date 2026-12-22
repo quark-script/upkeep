@@ -48,7 +48,8 @@ Fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (from **Project 
 Keys**). Then `npm run build` makes a static site in `dist/`.
 
 On Vercel: import the repository (Vite is detected), add the same variables under
-**Settings > Environment Variables**, and deploy.
+**Settings > Environment Variables**, and deploy. Page views are counted only if you turn on Web
+Analytics for the project. Builds made anywhere else leave that code out.
 
 On another host, serve `dist/` and answer any address that isn't a file with `index.html`, so
 that opening `/history` directly works. [`vercel.json`](../vercel.json) does that for Vercel.
