@@ -1,6 +1,7 @@
 import { EXERCISES } from './data'
 import { currentDay, readDraft } from './draft'
 import { customExercises, exerciseById, upsertCustom } from './library'
+import { namesOf } from './search'
 import { normaliseName, sameName } from './text'
 import {
   resolveFoods, foodById, saveFood, setFoodPrefs, macrosFor,
@@ -289,7 +290,7 @@ function parseLegacyLabel(label: string): { name: string; qty: number; grams?: n
  */
 function matchFood(name: string): Food | undefined {
   if (!normaliseName(name)) return undefined
-  return resolveFoods().find(f => sameName(f.name, name) || f.aliases?.some(a => sameName(a, name)))
+  return resolveFoods().find(f => namesOf(f).some(n => sameName(n, name)))
 }
 
 /** The protein a legacy item claimed, from the label, the item, or the old

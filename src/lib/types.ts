@@ -139,23 +139,35 @@ export interface Food {
   servings: Serving[]        // always non-empty
   defaultServingId: string
   liquid?: boolean           // label servings in ml
+  raw?: boolean              // bought raw or dry, so mostly for recipes
+  basis?: string             // where a built-in food's numbers are from
+  recipe?: Recipe            // what they were worked out from
   source: FoodSource
   aliases?: string[]
   needsReview?: boolean      // migrated with estimated or missing macros
   createdAt: number
 }
 
-/** One thing eaten. `grams` and `macros` are resolved at log time and stored,
- *  NOT derived on read: correcting a food's serving weight later must improve
- *  the future without silently rewriting three months of history. */
-export interface FoodEntry {
+/** An amount of a food. `grams` and `macros` are resolved when it's picked and
+ *  stored, NOT derived on read: correcting a food's serving weight later must
+ *  improve the future without silently rewriting three months of history. */
+export interface Portion {
   id: string
   foodId: string             // or JUST_CALORIES, with 0 grams
-  name: string               // captured at log time, survives food deletion
-  servingId?: string         // absent = logged as a raw gram weight
+  name: string               // captured at the time, survives food deletion
+  servingId?: string         // absent = a raw gram weight
   qty: number                // servings, or grams when servingId is absent
   grams: number
   macros: Macros
+}
+
+export interface Recipe {
+  ingredients: Portion[]
+  grams: number              // what it all weighs when it's done
+}
+
+/** One thing eaten. */
+export interface FoodEntry extends Portion {
   slot: MealSlot
   /** Reconstructed by the protein-checkbox migration rather than logged. Such a
    *  day recorded only which supplements were ticked, so its totals are a floor,

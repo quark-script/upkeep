@@ -72,6 +72,17 @@ describe('the CSV files', () => {
     expect(cells(sleepToCSV())[1]).toEqual(['2026-03-01', '', '00:15', '06:31', '6.3', ''])
   })
 
+  it('say how much of a food by its portion, or else its weight', () => {
+    const roti = { name: 'Roti', foodId: 'roti' }
+    writeJSON(KEYS.foodDay('2026-03-02'), [
+      entry(230, { ...roti, servingId: 'roti:2-rotis', grams: 90 }),
+      entry(180, { ...roti, servingId: 'roti:gone', grams: 70 }),
+    ])
+    const [head, ...rows] = cells(foodToCSV())
+    const at = head.indexOf('qty')
+    expect(rows.map(row => row.slice(at, at + 3))).toEqual([['2', '1 roti', '90'], ['70', 'grams', '70']])
+  })
+
   it('quote names with commas and quotes in them', () => {
     writeJSON(KEYS.foodDay('2026-03-02'), [entry(100)])
     expect(foodToCSV()).toContain('"Rice, ""red"""')

@@ -4,6 +4,7 @@ import { newId } from '../lib/id'
 import { toNumber } from '../lib/text'
 import type { Food, Macros } from '../lib/types'
 import { Btn, Field, fieldClass } from './ui'
+import { Source } from './PortionStep'
 import { SheetBody, SheetFooter } from './Sheet'
 
 const MACROS: { key: keyof Macros; label: string }[] = [
@@ -32,6 +33,7 @@ export function FoodForm({ food, name: initialName = '', onSave, children }: {
   const [portions, setPortions] = useState(() =>
     food?.servings.map(s => ({ ...s, grams: String(s.grams) })) ?? [blankPortion()])
 
+  const unit = food?.liquid ? 'ml' : 'g'
   const macro = (key: keyof Macros) => toNumber(per100[key] ?? '') ?? 0
   const macros: Macros = { kcal: macro('kcal'), protein: macro('protein'), carbs: macro('carbs'), fat: macro('fat') }
   const derived = macros.protein * 4 + macros.carbs * 4 + macros.fat * 9
@@ -46,7 +48,7 @@ export function FoodForm({ food, name: initialName = '', onSave, children }: {
       const grams = toNumber(p.grams)
       return p.label.trim() && grams ? [{ id: p.id, label: p.label.trim(), grams }] : []
     })
-    if (!servings.some(s => s.grams === 100)) servings.push({ id: newId(), label: '100 g', grams: 100 })
+    if (!servings.some(s => s.grams === 100)) servings.push({ id: newId(), label: `100 ${unit}`, grams: 100 })
 
     onSave({
       ...(food ?? { id: `custom:${newId()}`, source: 'custom', createdAt: Date.now() }),
@@ -78,7 +80,7 @@ export function FoodForm({ food, name: initialName = '', onSave, children }: {
 
         <div>
           <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em] mb-2">
-            Per 100 {food?.liquid ? 'ml' : 'g'}
+            Per 100 {unit}
           </p>
           <div className="grid grid-cols-4 gap-2">
             {MACROS.map(({ key, label }) => (
@@ -100,10 +102,11 @@ export function FoodForm({ food, name: initialName = '', onSave, children }: {
               These macros work out to {Math.round(derived)} kcal. Save anyway if the label says otherwise.
             </p>
           )}
+          {food && <div className="mt-2.5"><Source food={food} /></div>}
         </div>
 
         <div className="flex flex-col gap-2">
-          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Portions, and what they weigh</p>
+          <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.08em]">Portions, and how much they are</p>
           {portions.map(p => (
             <div key={p.id} className="flex items-center gap-2">
               <input
@@ -114,14 +117,14 @@ export function FoodForm({ food, name: initialName = '', onSave, children }: {
                 className={`${fieldClass} flex-1`}
               />
               <input
-                aria-label="Weight in grams"
+                aria-label={`How many ${unit}`}
                 inputMode="decimal"
                 value={p.grams}
                 onChange={e => editPortion(p.id, { grams: e.target.value })}
                 placeholder="150"
                 className={`${fieldClass} w-[84px] text-center`}
               />
-              <span className="font-mono text-[11px] text-text-dim">g</span>
+              <span className="font-mono text-[11px] text-text-dim">{unit}</span>
             </div>
           ))}
           <button

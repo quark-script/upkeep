@@ -5,9 +5,10 @@ import { useFoodDay } from '../hooks/useFoodDay'
 import { dayBefore, parseKey, todayKey } from '../lib/date'
 import { newId } from '../lib/id'
 import {
-  foodById, foodOf, habits, JUST_CALORIES, MEAL_SLOTS, newEntry, pastMeals, portionLabel, saveFood, searchFoods,
-  SLOT_LABELS, slotForNow, sumMacros,
+  foodById, foodOf, habits, JUST_CALORIES, MEAL_SLOTS, newEntry, pastMeals, portionLabel, saveFood, SLOT_LABELS,
+  slotForNow, sumMacros,
 } from '../lib/nutrition'
+import { searchFoods } from '../lib/search'
 import { toNumber } from '../lib/text'
 import { useToast } from '../lib/toast'
 import type { FoodEntry, MealSlot } from '../lib/types'

@@ -54,10 +54,16 @@ Each cycle is pull, merge, push ([`src/lib/sync.ts`](../src/lib/sync.ts)):
 
 ## Food
 
-Search looks through your own foods and a built-in table of common Indian foods with macros per
-100 g ([`src/lib/foods.ts`](../src/lib/foods.ts)). Each food has household servings ("1 bowl",
+Search ([`src/lib/search.ts`](../src/lib/search.ts)) looks through your own foods and a built-in
+table of common Indian foods with macros per 100 g ([`src/lib/foods.ts`](../src/lib/foods.ts)). It
+forgives spelling, word order and a word no food has. Each food has household servings ("1 bowl",
 "1 katori") as gram weights. An entry stores its grams and macros when logged, so correcting a
 food later changes only what comes after.
+
+The numbers of plain foods are from the USDA's food table (Standard Reference 28, public domain),
+each with the number it has there. A dish has none of its own: it's worked out from a typical home
+recipe, which the app shows, because oil and water differ from kitchen to kitchen. To add one,
+give it its ingredients in grams and what it weighs when it's done.
 
 What you usually eat at a meal, and how much, comes from the last 30 days of entries, so nothing
 else is stored for it. A day counts towards averages once it has half of your calorie target, or

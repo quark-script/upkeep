@@ -4,9 +4,9 @@ import {
   ChevronLeft, AlertTriangle, Trash2,
 } from 'lucide-react'
 import {
-  targets, setTargets, clearTargets, userFoods, resolveFoods, saveFood, deleteFood,
-  clearFoodPrefs, hasFoodPrefs, searchFoods,
+  targets, setTargets, clearTargets, resolveFoods, saveFood, deleteFood, clearFoodPrefs, hasFoodPrefs,
 } from '../lib/nutrition'
+import { searchFoods } from '../lib/search'
 import { toNumber } from '../lib/text'
 import { useToast } from '../lib/toast'
 import type { Food, MacroTargets } from '../lib/types'
@@ -77,19 +77,16 @@ export default function NutritionSettings() {
 
   const bump = () => setVersion(v => v + 1)
   const t = useMemo(() => targets(), [version])
-  const mine = useMemo(() => userFoods(), [version])
   const all = useMemo(() => resolveFoods(), [version])
-  const review = useMemo(() => resolveFoods().filter(f => f.needsReview), [version])
+  const review = all.filter(f => f.needsReview)
 
   // Every food is editable, seed included: a wrong per-100g value would
   // otherwise silently corrupt every total the app ever shows, with no way to
-  // correct it. Yours first, since those are the ones people look for.
-  const filtered = useMemo(() => {
-    const q = query.trim()
-    if (!q) return [...mine, ...all.filter(f => f.source !== 'custom')]
-    const hits = searchFoods(q, 200)
-    return [...hits.filter(f => f.source === 'custom'), ...hits.filter(f => f.source !== 'custom')]
-  }, [mine, all, query, version])
+  // correct it. The ones you added or corrected are listed without a search.
+  const searching = query.trim() !== ''
+  const listed = useMemo(
+    () => (searching ? searchFoods(query, 100) : all.filter(f => f.source === 'custom' || hasFoodPrefs(f.id))),
+    [all, query, searching])
 
   const put = (value: MacroTargets, message: string) => { setTargets(value); bump(); toast({ message }) }
 
@@ -145,13 +142,13 @@ export default function NutritionSettings() {
           </div>
         )}
 
-        {/* ── Your foods ── */}
+        {/* ── Food library ── */}
         <div>
-          <SectionLabel>Food library · {all.length}{mine.length > 0 ? ` · ${mine.length} yours` : ''}</SectionLabel>
+          <SectionLabel>Food library</SectionLabel>
 
-          <SearchField value={query} onChange={setQuery} placeholder="Search foods…" className="bg-panel mb-2.5" />
+          <SearchField value={query} onChange={setQuery} placeholder={`Search ${all.length} foods…`} className="bg-panel mb-2.5" />
           <Card noPad>
-            {filtered.map((f, i) => (
+            {listed.map((f, i) => (
               <div key={f.id}>
                 {i > 0 && <Divider />}
                 <div className="flex items-center gap-2 pr-3">
@@ -162,7 +159,7 @@ export default function NutritionSettings() {
                     <span className="flex-1 min-w-0">
                       <span className="font-sans text-[13.5px] text-text font-medium block truncate">{f.name}</span>
                       <span className="font-mono text-[10.5px] text-text-dim block mt-0.5">
-                        {f.per100.kcal} kcal · {f.per100.protein} g P per 100 g
+                        {f.per100.kcal} kcal · {f.per100.protein} g P per 100 {f.liquid ? 'ml' : 'g'}
                       </span>
                     </span>
                     {f.source === 'custom'
@@ -181,8 +178,10 @@ export default function NutritionSettings() {
                 </div>
               </div>
             ))}
-            {filtered.length === 0 && (
-              <p className="font-sans text-[13px] text-text-dim text-center py-5">No matches.</p>
+            {listed.length === 0 && (
+              <p className="font-sans text-[13px] text-text-dim text-center py-5 px-4 leading-[19px]">
+                {searching ? 'No matches.' : 'Search for a food to see its numbers or correct them. Yours will be listed here.'}
+              </p>
             )}
           </Card>
         </div>

@@ -145,10 +145,19 @@ describe('foods', () => {
     expect(portionOf(eaten, foodOf(eaten))).toEqual({ qty: 270 })
   })
 
+  it('keep a portion that the table no longer has, as so many of one', () => {
+    const roti = foodById('roti')!
+    const old = (servingId: string, grams: number) => portionLabel({ ...eaten, foodId: 'roti', servingId, qty: 1, grams })
+    expect(old('roti:2-rotis', 2 * roti.servings[0].grams)).toBe('2 rotis')
+    expect(old('roti:1-bowl', 150)).toBe('150 g')
+  })
+
   it('keep a correction to a built-in one apart from your own', () => {
     const milk = foodById('milk-toned')!
+    expect(milk.basis).toBeTruthy()
     saveFood({ ...milk, per100: { ...milk.per100, kcal: 50 } })
-    expect(foodById('milk-toned')!.per100.kcal).toBe(50)
+    // The numbers are yours now, whatever the built-in ones were based on.
+    expect(foodById('milk-toned')).toMatchObject({ per100: { kcal: 50 }, basis: undefined })
     expect(readJSON(KEYS.FOODS, [])).toEqual([])
   })
 

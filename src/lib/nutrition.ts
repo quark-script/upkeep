@@ -1,11 +1,12 @@
 import { SEED_FOODS } from './foods'
 import { lastDays } from './date'
 import { newId } from './id'
+import { r1 } from './recipe'
 import { KEYS, readJSON, readRaw, removeKey, writeJSON } from './storage'
-import { normaliseName as norm, sameName, times } from './text'
+import { times } from './text'
 import { latestBodyWeightKg, latestBmr } from './stats'
 import type {
-  Food, FoodEntry, Macros, MacroTargets, LegacyTargetOverrides, Settings, MealSlot,
+  Food, FoodEntry, Macros, MacroTargets, LegacyTargetOverrides, Portion, Settings, MealSlot,
 } from './types'
 
 const ZERO: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 }
@@ -19,7 +20,12 @@ export function userFoods(): Food[] {
 /** Seed catalog plus user foods, each with its sparse overrides applied. */
 export function resolveFoods(): Food[] {
   const prefs = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
-  return [...SEED_FOODS, ...userFoods()].map(f => (prefs[f.id] ? { ...f, ...prefs[f.id] } : f))
+  return [...SEED_FOODS, ...userFoods()].map(f => {
+    const own = prefs[f.id]
+    if (!own) return f
+    // Where the built-in numbers are from says nothing about yours.
+    return { ...f, ...(own.per100 && { basis: undefined, recipe: undefined }), ...own }
+  })
 }
 
 export function foodById(id: string): Food | undefined {
@@ -64,45 +70,7 @@ export function clearFoodPrefs(id: string): void {
   writeJSON(KEYS.FOOD_PREFS, rest)
 }
 
-/** Your foods and the built-in ones that match, best first. Those in `eaten` go before equals. */
-export function searchFoods(query: string, limit = 30, eaten?: ReadonlyMap<string, unknown>): Food[] {
-  const q = norm(query)
-  if (!q) return []
-  const all = resolveFoods()
-  // Catalog order is meaningful: the plainest form of a food is listed first, so
-  // "milk" must surface cow's milk rather than whichever variant has the
-  // shortest name. Ties break on this before falling back to length.
-  const order = new Map(all.map((f, i) => [f.id, i]))
-  const scored: { f: Food; tier: number }[] = []
-  for (const f of all) {
-    const name = norm(f.name)
-    const aliases = (f.aliases ?? []).map(norm)
-    let tier = -1
-    // An exact alias ranks with an exact name: someone who typed "dal" and
-    // tagged Toor Dal with that alias meant that food, not whichever other
-    // food happens to start with the same three letters.
-    // sameName also matches across a trailing plural, so "eggs" finds Egg.
-    if (name === q || sameName(f.name, query)) tier = 0
-    else if (aliases.includes(q) || aliases.some(a => sameName(a, query))) tier = 1
-    else if (name.startsWith(q)) tier = 2
-    else if (name.includes(q)) tier = 3
-    else if (aliases.some(a => a.includes(q))) tier = 4
-    else if (f.brand && norm(f.brand).includes(q)) tier = 5
-    if (tier >= 0) scored.push({ f, tier })
-  }
-  return scored
-    .sort((a, b) =>
-      a.tier - b.tier ||
-      Number(!!eaten?.has(b.f.id)) - Number(!!eaten?.has(a.f.id)) ||
-      (order.get(a.f.id)! - order.get(b.f.id)!))
-    .slice(0, limit)
-    .map(s => s.f)
-}
-
 // ─── Macro maths ─────────────────────────────────────────────────────────────
-
-/** Round to one decimal: enough precision to be honest, few enough digits to read. */
-const r1 = (n: number) => Math.round(n * 10) / 10
 
 /**
  * Resolve a portion to grams and macros.
@@ -128,7 +96,7 @@ export function macrosFor(
 }
 
 /** The food behind an entry, or one made from the entry's own numbers if it was deleted since. */
-export function foodOf(entry: FoodEntry): Food {
+export function foodOf(entry: Portion): Food {
   const known = foodById(entry.foodId)
   if (known) return known
   const per100 = (n: number) => (entry.grams > 0 ? (n * 100) / entry.grams : 0)
@@ -140,23 +108,27 @@ export function foodOf(entry: FoodEntry): Food {
     servings: [{ id: '100-g', label: '100 g', grams: 100 }],
     defaultServingId: '100-g',
     source: 'custom',
-    createdAt: entry.at,
+    createdAt: 0,
   }
 }
 
-/** The portion an entry was logged with, or its weight if that portion is gone. */
-export function portionOf(entry: FoodEntry, food: Food): { servingId?: string; qty: number } {
-  return food.servings.some(s => s.id === entry.servingId)
-    ? { servingId: entry.servingId, qty: entry.qty }
-    : { qty: entry.grams }
+/**
+ * The portion an entry was logged with. If that's gone, its weight is the fact that
+ * survives: "2 rotis" used to be a portion of its own, and is now twice "1 roti".
+ */
+export function portionOf({ servingId, qty, grams }: Portion, food: Food): { servingId?: string; qty: number } {
+  if (food.servings.some(s => s.id === servingId)) return { servingId, qty }
+  const single = servingId && food.servings.find(s =>
+    s.label.startsWith('1 ') && grams % s.grams === 0 && grams <= 4 * s.grams)
+  return single ? { servingId: single.id, qty: grams / single.grams } : { qty: grams }
 }
 
 /** "2 rotis", "1½ katoris" or "90 g". */
-export function portionLabel(entry: FoodEntry, food = foodById(entry.foodId)): string {
+export function portionLabel(entry: Portion, food = foodOf(entry)): string {
   if (entry.foodId === JUST_CALORIES) return 'Just calories'
-  // The food may have been edited or deleted since. The entry's own grams are the fact that survives.
-  const serving = food?.servings.find(s => s.id === entry.servingId)
-  return serving ? times(serving.label, entry.qty) : `${entry.grams} ${food?.liquid ? 'ml' : 'g'}`
+  const { servingId, qty } = portionOf(entry, food)
+  const serving = food.servings.find(s => s.id === servingId)
+  return serving ? times(serving.label, qty) : `${qty} ${food.liquid ? 'ml' : 'g'}`
 }
 
 // ─── New entries ─────────────────────────────────────────────────────────────

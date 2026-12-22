@@ -73,13 +73,13 @@ describe('ticked protein boxes', () => {
   const entries = (date: string) => readJSON<FoodEntry[]>(KEYS.foodDay(date), [])
 
   it('become food entries', () => {
-    writeJSON(KEYS.PROTEIN_CUSTOM, [{ id: 'p1', label: 'Paneer 100g', time: '1:00 PM' }, { id: 'p2', label: 'Laddu' }])
+    writeJSON(KEYS.PROTEIN_CUSTOM, [{ id: 'p1', label: 'Paneer 100g', time: '1:00 PM' }, { id: 'p2', label: 'Thekua' }])
     writeJSON(KEYS.proteinDay('2026-09-01'), { eggs: true, whey: false, p1: true, p2: true })
     runMigrations()
     expect(entries('2026-09-01')).toMatchObject([
       { foodId: 'egg', qty: 2, slot: 'breakfast', migrated: true },
       { foodId: 'paneer', grams: 100, slot: 'lunch' },
-      { foodId: 'custom:laddu', qty: 1, slot: 'snack' },
+      { foodId: 'custom:thekua', qty: 1, slot: 'snack' },
     ])
   })
 

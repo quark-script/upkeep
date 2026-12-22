@@ -6,7 +6,7 @@ import {
   latestBodyWeightKg,
 } from './stats'
 import { byDate, reading, TAPE_KEYS, type MeasureKey } from './measurements'
-import { targets, dayMacros, dayEntries, foodById, isFullDay, JUST_CALORIES } from './nutrition'
+import { targets, dayMacros, dayEntries, foodOf, isFullDay, JUST_CALORIES, portionOf } from './nutrition'
 import { adherence, isDue, scheduleLabel, type Ticks } from './routines'
 import { sleepDurationH, toHHMM } from './sleep'
 import { count, signed } from './text'
@@ -25,11 +25,12 @@ function readDayKeys<T>(prefix: string): { date: string; value: T }[] {
 /** "22:30", or null for a time that wasn't logged. */
 const clock = (time: number | undefined) => (time == null ? null : toHHMM(time))
 
-/** How a portion was entered. */
-function servingLabel(foodId: string, servingId: string | undefined): string {
-  if (foodId === JUST_CALORIES) return 'calories only'
-  if (!servingId) return 'grams'
-  return foodById(foodId)?.servings.find(s => s.id === servingId)?.label ?? 'serving'
+/** How a portion was entered: so many of which. */
+function portion(entry: FoodEntry): { qty: number; serving: string } {
+  if (entry.foodId === JUST_CALORIES) return { qty: 1, serving: 'calories only' }
+  const food = foodOf(entry)
+  const { servingId, qty } = portionOf(entry, food)
+  return { qty, serving: food.servings.find(s => s.id === servingId)?.label ?? 'grams' }
 }
 
 /** An entry's weight and macros. One with only its calories has the rest as null. */
@@ -92,8 +93,7 @@ export function buildReport() {
       items: dayEntries(date).map(e => ({
         slot: e.slot,
         food: e.name,
-        qty: e.qty,
-        serving: servingLabel(e.foodId, e.servingId),
+        ...portion(e),
         ...amounts(e),
       })),
     }))
@@ -386,9 +386,10 @@ export function foodToCSV(): string {
   readDayKeys<unknown>(DAY_PREFIXES.food).forEach(({ date }) => {
     const day = dayMacros(date)
     dayEntries(date).forEach(e => {
+      const { qty, serving } = portion(e)
       const { grams, kcal, protein, carbs, fat } = amounts(e)
       rows.push(csvRow([
-        date, e.slot, e.name, e.qty, servingLabel(e.foodId, e.servingId), grams, kcal, protein, carbs, fat,
+        date, e.slot, e.name, qty, serving, grams, kcal, protein, carbs, fat,
         day.kcal, day.protein, day.carbs, day.fat,
         t?.kcal ?? '', t?.protein ?? '', t?.carbs ?? '', t?.fat ?? '',
       ]))

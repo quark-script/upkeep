@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useNumberField } from '../hooks/useNumberField'
-import { macrosFor, portionOf } from '../lib/nutrition'
+import { macrosFor, portionLabel, portionOf } from '../lib/nutrition'
 import { times } from '../lib/text'
 import type { Food, FoodEntry, Macros } from '../lib/types'
 import { Btn, fieldClass } from './ui'
@@ -23,6 +23,18 @@ function MacroRow({ macros }: { macros: Macros }) {
         </div>
       ))}
     </div>
+  )
+}
+
+/** Where a food's numbers are from, so you can tell how well they fit yours. */
+export function Source({ food: { basis, recipe, liquid } }: { food: Food }) {
+  if (!basis && !recipe) return null
+  return (
+    <p className="font-sans text-[11.5px] text-text-faint leading-[16px]">
+      {recipe
+        ? `Typical recipe: ${recipe.ingredients.map(i => `${i.name} ${portionLabel(i)}`).join(', ')}. Makes ${recipe.grams} ${liquid ? 'ml' : 'g'}.`
+        : `${basis}.`}
+    </p>
   )
 }
 
@@ -76,7 +88,10 @@ export function PortionStep({ food, entry, action, onSave, onBack, children }: {
           {food.brand && <p className="font-sans text-[12px] text-text-dim mt-0.5">{food.brand}</p>}
         </div>
 
-        <MacroRow macros={macros} />
+        <div className="flex flex-col gap-2">
+          <MacroRow macros={macros} />
+          <Source food={food} />
+        </div>
 
         <div className="flex flex-wrap gap-1.5">
           {food.servings.map(s => (
