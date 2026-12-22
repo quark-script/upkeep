@@ -1,125 +1,99 @@
-import { useMemo, useState } from 'react'
-import { Minus, Plus } from 'lucide-react'
-import { useNumberField } from '../hooks/useNumberField'
-import {
-  foodOf, macrosFor, MEAL_SLOTS, portionOf, recentFoods, saveFood, searchFoods, SLOT_LABELS, slotForNow,
-} from '../lib/nutrition'
+import { useMemo, useState, type ReactNode } from 'react'
+import { format } from 'date-fns'
+import { Check, Plus } from 'lucide-react'
+import { useFoodDay } from '../hooks/useFoodDay'
+import { dayBefore, parseKey, todayKey } from '../lib/date'
 import { newId } from '../lib/id'
-import type { Food, FoodEntry, Macros, MealSlot } from '../lib/types'
-import { Btn, fieldClass, Pill, SearchField, Tabs } from './ui'
+import {
+  foodById, foodOf, habits, JUST_CALORIES, MEAL_SLOTS, newEntry, pastMeals, portionLabel, saveFood, searchFoods,
+  SLOT_LABELS, slotForNow, sumMacros,
+} from '../lib/nutrition'
+import { toNumber } from '../lib/text'
+import { useToast } from '../lib/toast'
+import type { FoodEntry, MealSlot } from '../lib/types'
+import { AddRow, Btn, Field, fieldClass, Pill, SearchField, Tabs } from './ui'
 import { FoodForm } from './FoodForm'
+import { PortionStep } from './PortionStep'
 import { Sheet, SheetBody, SheetFooter } from './Sheet'
 
-/** The four numbers, in the order everyone reads them. */
-function MacroRow({ macros }: { macros: Macros }) {
-  const cells: [string, string][] = [
-    ['kcal', String(macros.kcal)],
-    ['P', `${macros.protein} g`],
-    ['C', `${macros.carbs} g`],
-    ['F', `${macros.fat} g`],
-  ]
+/** Something to log. Its text opens it, and the button adds it as it is or takes it back. */
+function EntryRow({ entry, added, onOpen, onToggle }: {
+  entry: FoodEntry
+  added: boolean
+  onOpen: () => void
+  onToggle: () => void
+}) {
+  const food = foodById(entry.foodId)
   return (
-    <div className="grid grid-cols-4 gap-2">
-      {cells.map(([label, value]) => (
-        <div key={label} className="bg-panel-inset border border-[var(--color-panel-border)] rounded-card py-2 text-center">
-          <p className="font-mono text-[15px] text-text font-medium tabular-nums">{value}</p>
-          <p className="font-mono text-[10px] text-text-dim uppercase tracking-[0.08em] mt-0.5">{label}</p>
-        </div>
-      ))}
+    <div className="flex items-center rounded-card hover:bg-panel-inset/60 transition-colors">
+      <button onClick={onOpen} className="flex-1 min-w-0 px-2.5 py-2 text-left bg-transparent border-none cursor-pointer">
+        <span className="flex items-center gap-2">
+          <span className="font-sans text-[14px] text-text font-medium truncate">{entry.name}</span>
+          {food?.needsReview ? <Pill color="warn">Check</Pill> : food?.source === 'custom' && <Pill>Yours</Pill>}
+        </span>
+        <span className="font-mono text-[11px] text-text-dim block mt-0.5 truncate">
+          {[food?.brand, portionLabel(entry, food), `${entry.macros.kcal} kcal`].filter(Boolean).join(' · ')}
+        </span>
+      </button>
+      <button
+        onClick={onToggle}
+        // Leaves the search field in focus, so the keyboard stays for the next food.
+        onMouseDown={e => e.preventDefault()}
+        aria-pressed={added}
+        aria-label={`${added ? 'Take back' : 'Add'} ${entry.name}`}
+        className="w-12 h-12 flex items-center justify-center shrink-0 bg-transparent border-none cursor-pointer"
+      >
+        <span className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors ${
+          added ? 'bg-accent border-accent text-accent-text' : 'border-[var(--color-panel-border)] bg-panel-inset text-text-dim'
+        }`}>
+          {added ? <Check size={14} strokeWidth={2.4} /> : <Plus size={14} strokeWidth={2} />}
+        </span>
+      </button>
     </div>
   )
 }
 
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      aria-pressed={on}
-      className={`px-3 py-2 rounded-pill border font-mono text-[11px] uppercase tracking-[0.04em] font-medium cursor-pointer transition-colors ${
-        on ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
-           : 'bg-transparent border-[var(--color-panel-border)] text-text-dim'
-      }`}
-    >
-      {children}
-    </button>
-  )
-}
-
-// ─── How much ────────────────────────────────────────────────────────────────
-
-function PortionStep({ food, entry, slot: defaultSlot, onSave, onBack }: {
-  food: Food
-  /** The one being changed, if it isn't a new one. */
-  entry: FoodEntry | null
-  slot: MealSlot | undefined
+/** The inside of a sheet for a meal nobody can look up: just how much it was. */
+function CaloriesStep({ entry, action, onSave, onBack, children }: {
+  entry: FoodEntry
+  action: string
   onSave: (entry: FoodEntry) => void
   onBack?: () => void
+  children?: ReactNode
 }) {
-  const [{ servingId, qty }, setPortion] = useState<ReturnType<typeof portionOf>>(() =>
-    entry ? portionOf(entry, food) : { servingId: food.defaultServingId, qty: 1 })
-  const [slot, setSlot] = useState<MealSlot>(entry?.slot ?? defaultSlot ?? slotForNow())
-
-  const serving = food.servings.find(s => s.id === servingId)
-  const unit = food.liquid ? 'ml' : 'g'
-  const step = serving ? 0.5 : 10
-  const { grams, macros } = macrosFor(food, servingId, qty)
-
-  const setQty = (n: number) => setPortion({ servingId, qty: Math.round(n * 100) / 100 })
-  const typed = useNumberField(qty, n => { if (n > 0) setQty(n) })
-
-  // A portion means one of it, as its button says. Switching to a weight keeps the
-  // amount: "1 bowl" becomes "150 g", not "1 g".
-  const measureBy = (id: string | undefined) => {
-    if (id !== servingId) setPortion({ servingId: id, qty: id ? 1 : Math.max(1, Math.round(grams)) })
-  }
-
-  const stepBtn = 'w-11 h-11 rounded-card flex items-center justify-center bg-panel-inset border border-[var(--color-panel-border)] cursor-pointer text-text-dim disabled:opacity-30 disabled:cursor-not-allowed'
+  const [name, setName] = useState(entry.name)
+  const [kcal, setKcal] = useState(String(entry.macros.kcal || ''))
+  const [protein, setProtein] = useState(String(entry.macros.protein || ''))
+  const calories = Math.round(toNumber(kcal) ?? 0)
 
   return (
     <>
       <SheetBody>
-        <div>
-          <p className="font-serif text-[20px] text-text font-medium tracking-[-0.02em]">{food.name}</p>
-          {food.brand && <p className="font-sans text-[12px] text-text-dim mt-0.5">{food.brand}</p>}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Calories">
+            <input autoFocus inputMode="numeric" value={kcal} onChange={e => setKcal(e.target.value)} placeholder="700" className={fieldClass} />
+          </Field>
+          <Field label="Protein, if you know">
+            <input inputMode="decimal" value={protein} onChange={e => setProtein(e.target.value)} placeholder="g" className={fieldClass} />
+          </Field>
         </div>
-
-        <MacroRow macros={macros} />
-
-        <div className="flex flex-wrap gap-1.5">
-          {food.servings.map(s => (
-            <Chip key={s.id} on={servingId === s.id} onClick={() => measureBy(s.id)}>{s.label}</Chip>
-          ))}
-          <Chip on={!serving} onClick={() => measureBy(undefined)}>{food.liquid ? 'ml' : 'grams'}</Chip>
-        </div>
-
-        <div>
-          <div className="flex items-center gap-3">
-            <button className={stepBtn} disabled={qty <= step} onClick={() => setQty(Math.max(step, qty - step))} aria-label="Less">
-              <Minus size={13} strokeWidth={2} />
-            </button>
-            <input {...typed} aria-label="Amount" className={`${fieldClass} flex-1 font-mono text-center`} />
-            <button className={stepBtn} onClick={() => setQty(qty + step)} aria-label="More">
-              <Plus size={13} strokeWidth={2} />
-            </button>
-          </div>
-          <p className="font-sans text-[11.5px] text-text-dim text-center mt-2">
-            {serving ? `${qty} × ${serving.label} · ${grams} ${unit}` : `${grams} ${unit}`}
-          </p>
-        </div>
-
-        <Tabs options={MEAL_SLOTS.map(key => ({ key, label: SLOT_LABELS[key] }))} value={slot} onChange={setSlot} />
+        <Field label="What was it?">
+          <input value={name} onChange={e => setName(e.target.value)} placeholder="Dinner out" className={fieldClass} />
+        </Field>
+        {children}
       </SheetBody>
-
       <SheetFooter>
         {onBack && <Btn variant="secondary" onClick={onBack}>Back</Btn>}
         <Btn
           className="flex-1"
+          disabled={calories === 0}
           onClick={() => onSave({
-            id: newId(), at: Date.now(), ...entry,
-            foodId: food.id, name: food.name, servingId, qty, grams, macros, slot,
+            ...entry,
+            name: name.trim() || 'Meal',
+            macros: { kcal: calories, protein: toNumber(protein) ?? 0, carbs: 0, fat: 0 },
           })}
         >
-          {entry ? 'Save' : 'Add'} · {macros.kcal} kcal
+          {action} · {calories} kcal
         </Btn>
       </SheetFooter>
     </>
@@ -128,32 +102,68 @@ function PortionStep({ food, entry, slot: defaultSlot, onSave, onBack }: {
 
 // ─── Sheet ───────────────────────────────────────────────────────────────────
 
-export function FoodSheet({ slot, entry, onSave, onClose }: {
+export function FoodSheet({ date, slot: firstSlot, entry: editing, onClose }: {
+  date: string
   /** The meal to add to. Without it, the one that suits the time of day. */
-  slot: MealSlot | undefined
-  /** The one to change. Without it, this adds one. */
-  entry: FoodEntry | null
-  onSave: (entry: FoodEntry) => void
+  slot?: MealSlot
+  /** An entry to change. Without it, this adds to the day until it's closed. */
+  entry?: FoodEntry
   onClose: () => void
 }) {
+  const { entries, put, remove } = useFoodDay(date)
+  const toast = useToast()
+  const [slot, setSlot] = useState<MealSlot>(editing?.slot ?? firstSlot ?? slotForNow())
   const [query, setQuery] = useState('')
-  const [picked, setPicked] = useState<Food | null>(() => entry && foodOf(entry))
+  const [open, setOpen] = useState<FoodEntry | null>(editing ?? null)
   const [creating, setCreating] = useState(false)
+  const [addedIds, setAddedIds] = useState<string[]>([])
+
+  const eaten = useMemo(() => habits(slot, todayKey()), [slot])
+  const meals = useMemo(() => pastMeals(slot, date), [slot, date])
+  const usual = useMemo(() => [...eaten.values()].slice(0, 12).map(h => newEntry(foodOf(h.last), slot, h.last)), [eaten, slot])
+  const found = useMemo(
+    () => searchFoods(query, 30, eaten).map(f => newEntry(f, slot, eaten.get(f.id)?.last)), [query, eaten, slot])
 
   const searching = query.trim() !== ''
-  const found  = useMemo(() => (searching ? searchFoods(query) : []), [query, searching])
-  const recent = useMemo(() => (searching ? [] : recentFoods().slice(0, 12)), [searching])
+  const added = entries.filter(e => addedIds.includes(e.id))
+  // The one added just now stands in for the suggestion it came from.
+  const rows = (searching ? found : usual).map(e => added.find(a => a.foodId === e.foodId && a.slot === slot) ?? e)
+  const others = searching ? [] : added.filter(a => !rows.includes(a))
 
-  if (picked) {
+  const save = (entry: FoodEntry) => {
+    if (!put({ ...entry, slot })) return
+    if (editing) return onClose()
+    setAddedIds(ids => [...ids, entry.id])
+    setOpen(null)
+    setQuery('')
+  }
+
+  const repeat = (meal: FoodEntry[]) => {
+    if (!put(...meal)) return
+    onClose()
+    toast({
+      message: `${SLOT_LABELS[slot]} added`,
+      actionLabel: 'Undo',
+      onAction: () => remove(...meal.map(e => e.id)),
+    })
+  }
+
+  if (open) {
+    const plain = open.foodId === JUST_CALORIES
+    const step = {
+      entry: open,
+      action: entries.some(e => e.id === open.id) ? 'Save' : 'Add',
+      onSave: save,
+      onBack: editing ? undefined : () => setOpen(null),
+      children: editing && <SlotTabs value={slot} onChange={setSlot} />,
+    }
     return (
-      <Sheet title={entry ? 'Edit entry' : 'How much?'} onClose={onClose}>
-        <PortionStep
-          food={picked}
-          entry={entry}
-          slot={slot}
-          onSave={onSave}
-          onBack={entry ? undefined : () => setPicked(null)}
-        />
+      <Sheet
+        title={editing ? 'Edit entry' : plain ? 'Just calories' : 'How much?'}
+        kicker={editing ? undefined : SLOT_LABELS[slot]}
+        onClose={onClose}
+      >
+        {plain ? <CaloriesStep {...step} /> : <PortionStep food={foodOf(open)} {...step} />}
       </Sheet>
     )
   }
@@ -163,7 +173,7 @@ export function FoodSheet({ slot, entry, onSave, onClose }: {
       <Sheet title="New food" onClose={onClose}>
         <FoodForm
           name={query.trim()}
-          onSave={food => { if (saveFood(food)) { setCreating(false); setPicked(food) } }}
+          onSave={food => { if (saveFood(food)) { setCreating(false); setOpen(newEntry(food, slot)) } }}
         >
           <Btn variant="secondary" onClick={() => setCreating(false)}>Back</Btn>
         </FoodForm>
@@ -171,70 +181,90 @@ export function FoodSheet({ slot, entry, onSave, onClose }: {
     )
   }
 
+  const heading = 'font-mono text-[11px] text-text-faint uppercase tracking-[0.08em] px-2.5 pt-1.5 pb-1'
+
   return (
     <Sheet title="Add food" onClose={onClose}>
-      <div className="px-5 pb-3">
-        <SearchField data-autofocus value={query} onChange={setQuery} placeholder="Search foods…" />
+      <div className="px-5 pb-3 flex flex-col gap-2.5">
+        <SlotTabs value={slot} onChange={setSlot} />
+        {/* The keyboard would cover the usual foods, so it waits until there is nothing else to pick. */}
+        <SearchField
+          data-autofocus={usual.length === 0 || undefined}
+          value={query} onChange={setQuery} placeholder="Search foods…"
+        />
       </div>
 
-      <div className="overflow-y-auto px-3 pb-3 flex-1">
-        {!searching && recent.length === 0 && (
+      <div className="overflow-y-auto px-2.5 pb-2 flex-1">
+        {!searching && usual.length === 0 && added.length === 0 && (
           <p className="text-center font-sans text-[13px] text-text-dim py-8 px-4 leading-[19px]">
             Search for a food to log it. What you eat often will show up here.
           </p>
         )}
 
-        {recent.length > 0 && (
+        {!searching && meals.length > 0 && !entries.some(e => e.slot === slot) && (
           <>
-            <p className="font-mono text-[11px] text-text-faint uppercase tracking-[0.08em] px-2.5 pb-2">Recent</p>
-            <div className="grid grid-cols-2 gap-2 px-1.5 pb-3">
-              {recent.map(f => (
-                <button
-                  key={f.id}
-                  onClick={() => setPicked(f)}
-                  className="px-3 py-2.5 rounded-card bg-panel-inset border border-[var(--color-panel-border)] text-left cursor-pointer hover:border-accent transition-colors"
-                >
-                  <span className="font-sans text-[13px] text-text font-medium block truncate">{f.name}</span>
-                  <span className="font-mono text-[11px] text-text-dim block mt-0.5 truncate">
-                    {f.servings.find(s => s.id === f.defaultServingId)?.label ?? '100 g'}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <p className={heading}>Same again</p>
+            {meals.map(meal => (
+              <button
+                key={meal.date}
+                onClick={() => repeat(meal.entries)}
+                className="w-full px-2.5 py-2 rounded-card text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset/60 transition-colors"
+              >
+                <span className="font-sans text-[14px] text-text font-medium block truncate">
+                  {meal.entries.map(e => e.name).join(', ')}
+                </span>
+                <span className="font-mono text-[11px] text-text-dim block mt-0.5">
+                  {meal.date === dayBefore(todayKey()) ? 'Yesterday' : format(parseKey(meal.date), 'EEE d MMM')}
+                  {' · '}{sumMacros(meal.entries).kcal} kcal
+                </span>
+              </button>
+            ))}
           </>
         )}
 
-        {found.map(f => (
-          <button
-            key={f.id}
-            onClick={() => setPicked(f)}
-            className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-card text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset transition-colors"
-          >
-            <Plus size={14} strokeWidth={2} className="text-text-faint shrink-0" />
-            <span className="flex-1 min-w-0">
-              <span className="font-sans text-[14px] text-text font-medium block truncate">{f.name}</span>
-              {f.brand && <span className="font-sans text-[11.5px] text-text-dim block truncate">{f.brand}</span>}
-            </span>
-            {f.needsReview && <Pill color="warn">CHECK</Pill>}
-            {f.source === 'custom' && !f.needsReview && <Pill color="dim">YOURS</Pill>}
-            <span className="font-mono text-[11px] text-text-dim tracking-[0.04em] shrink-0">
-              {f.per100.kcal} kcal
-            </span>
-          </button>
+        {!searching && rows.length > 0 && <p className={heading}>Usual</p>}
+        {[...others, ...rows].map(entry => (
+          <EntryRow
+            key={others.includes(entry) ? entry.id : entry.foodId}
+            entry={entry}
+            added={added.includes(entry)}
+            onOpen={() => setOpen(entry)}
+            onToggle={() => {
+              if (added.includes(entry)) return remove(entry.id)
+              if (!put({ ...entry, at: Date.now() })) return
+              setAddedIds(ids => [...ids, entry.id])
+              setQuery('')
+            }}
+          />
         ))}
 
-        {searching && found.length === 0 && (
-          <p className="text-center font-sans text-[13px] text-text-dim py-6">
-            Nothing matched. Create it below and it stays in your library.
-          </p>
+        {searching && (
+          <>
+            {found.length === 0 && (
+              <p className="text-center font-sans text-[13px] text-text-dim pt-5 pb-2">Nothing matched.</p>
+            )}
+            <AddRow onClick={() => setCreating(true)}>Create “{query.trim()}”</AddRow>
+          </>
         )}
       </div>
 
       <SheetFooter>
-        <Btn variant="secondary" fullWidth onClick={() => setCreating(true)}>
-          <Plus size={13} strokeWidth={1.8} /> Create food
+        <Btn
+          variant="secondary"
+          className="flex-1"
+          onClick={() => setOpen({
+            id: newId(), at: Date.now(), foodId: JUST_CALORIES, name: '', qty: 1, grams: 0,
+            macros: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, slot,
+          })}
+        >
+          Just calories
         </Btn>
+        {added.length > 0 && <Btn className="flex-1" onClick={onClose}>Done · {sumMacros(added).kcal} kcal</Btn>}
       </SheetFooter>
     </Sheet>
   )
+}
+
+function SlotTabs({ value, onChange }: { value: MealSlot; onChange: (slot: MealSlot) => void }) {
+  return <Tabs options={MEAL_SLOTS.map(key => ({ key, label: SLOT_LABELS[key] }))} value={value} onChange={onChange} />
 }

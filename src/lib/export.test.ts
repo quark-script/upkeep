@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { todayKey } from './date'
 import { buildReport, buildWeeklyDigest, foodToCSV, measurementsToCSV, sleepToCSV } from './export'
 import { withReadings } from './measurements'
+import { JUST_CALORIES } from './nutrition'
 import { KEYS, readJSON, writeJSON } from './storage'
 import { memoryStorage } from './__fixtures__/memoryStorage'
 
@@ -41,6 +42,14 @@ describe('the JSON report', () => {
     expect(buildReport().sleep).toEqual([
       { nightOf: '2026-03-01', phoneAway: null, inBed: '00:15', awake: '06:31', durationH: 6.3, quality: null },
     ])
+  })
+
+  it('has null for what a meal with only its calories leaves open', () => {
+    writeJSON(KEYS.foodDay('2026-03-02'), [entry(700, { foodId: JUST_CALORIES, grams: 0, macros: { kcal: 700, protein: 0, carbs: 0, fat: 0 } })])
+    expect(buildReport().nutrition.log[0].items[0]).toMatchObject({
+      serving: 'calories only', grams: null, kcal: 700, protein: null, carbs: null, fat: null,
+    })
+    expect(foodToCSV().split('\n')[1]).toContain(',calories only,,700,,,,')
   })
 
   it('calls a medicine missed only once it was started and the day is over', () => {
@@ -86,10 +95,11 @@ describe('the weekly digest', () => {
   })
 
   it('averages whole days only', () => {
-    writeJSON(KEYS.foodDay('2026-03-01'), [entry(2000)])
-    writeJSON(KEYS.foodDay('2026-03-02'), [entry(300, { migrated: true })])
-    writeJSON(KEYS.foodDay(TODAY), [entry(400)])
+    writeJSON(KEYS.foodDay('2026-02-28'), [entry(2000)])
+    writeJSON(KEYS.foodDay('2026-03-01'), [entry(400)])
+    writeJSON(KEYS.foodDay('2026-03-02'), [entry(1200, { migrated: true })])
+    writeJSON(KEYS.foodDay(TODAY), [entry(1500)])
     expect(buildWeeklyDigest(TODAY)).toContain('## Nutrition: 2000 kcal/day average')
-    expect(lines().some(l => l.startsWith('- 1 earlier day carried over'))).toBe(true)
+    expect(lines()).toContain('- 2 days not logged in full, left out of these averages')
   })
 })

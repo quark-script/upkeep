@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { X, Pencil } from 'lucide-react'
 import { useToast } from '../lib/toast'
+import { useFoodDay } from '../hooks/useFoodDay'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import {
-  foodById, groupBySlot, kcalStatus, MEAL_SLOTS, SLOT_LABELS, sumMacros, targets, touchFood,
+  groupBySlot, isFullDay, kcalStatus, MEAL_SLOTS, portionLabel, SLOT_LABELS, sumMacros, targets,
 } from '../lib/nutrition'
 import type { FoodEntry, MealSlot } from '../lib/types'
 import { AddRow, Card } from './ui'
@@ -71,9 +72,10 @@ function MacroBar({ label, value, target }: { label: string; value: number; targ
 }
 
 export function FoodDay({ date, isToday, label }: { date: string; isToday: boolean; label: string }) {
-  const [entries, setEntries] = useLocalStorage<FoodEntry[]>(KEYS.foodDay(date), [])
+  const { entries, put, remove } = useFoodDay(date)
+  const [, setFullDays] = useLocalStorage<Record<string, boolean>>(KEYS.FULL_DAYS, {})
   // The sheet, when it's open: for one entry, or to add to a meal.
-  const [open, setOpen] = useState<{ slot?: MealSlot; entry: FoodEntry | null } | null>(null)
+  const [open, setOpen] = useState<{ slot?: MealSlot; entry?: FoodEntry } | null>(null)
   const navigate = useNavigate()
   const toast = useToast()
 
@@ -81,35 +83,13 @@ export function FoodDay({ date, isToday, label }: { date: string; isToday: boole
 
   const total  = useMemo(() => sumMacros(entries), [entries])
   const bySlot = useMemo(() => groupBySlot(entries), [entries])
-
-  const save = (entry: FoodEntry) => {
-    const ok = setEntries(prev => prev.some(e => e.id === entry.id)
-      ? prev.map(e => (e.id === entry.id ? entry : e))
-      : [...prev, entry])
-    if (!ok) return
-    setOpen(null)
-    // This is what puts it under Recent, where the food sheet opens.
-    touchFood(entry.foodId)
-  }
+  const full = isFullDay(date)
 
   // Undo rather than a confirm: deleting one row is cheap to reverse and a
   // dialog on every tap would make correcting a day tedious.
-  const remove = (entry: FoodEntry) => {
-    setEntries(prev => prev.filter(e => e.id !== entry.id))
-    toast({
-      message: `${entry.name} removed`,
-      actionLabel: 'Undo',
-      onAction: () => setEntries(prev => [...prev, entry]),
-    })
-  }
-
-  const portionLabel = (e: FoodEntry): string => {
-    if (!e.servingId) return `${e.grams} g`
-    const s = foodById(e.foodId)?.servings.find(x => x.id === e.servingId)
-    // The food may have been edited or deleted since; the entry's own grams are
-    // the fact that survives.
-    if (!s) return `${e.grams} g`
-    return e.qty === 1 ? s.label : `${e.qty} × ${s.label}`
+  const removeEntry = (entry: FoodEntry) => {
+    remove(entry.id)
+    toast({ message: `${entry.name} removed`, actionLabel: 'Undo', onAction: () => put(entry) })
   }
 
   const kicker = isToday ? 'Food today' : `Food · ${label}`
@@ -169,7 +149,7 @@ export function FoodDay({ date, isToday, label }: { date: string; isToday: boole
             <div className="px-[18px] py-2 bg-panel-inset/40 flex items-center justify-between font-mono text-[10px] text-text-faint uppercase tracking-[0.1em]">
               <p>{SLOT_LABELS[slot]}</p>
               <button
-                onClick={() => setOpen({ slot, entry: null })}
+                onClick={() => setOpen({ slot })}
                 aria-label={`Add to ${SLOT_LABELS[slot]}`}
                 className="relative after:absolute after:-inset-3 bg-transparent border-none p-0 uppercase tracking-[0.1em] cursor-pointer hover:text-text-dim transition-colors"
               >
@@ -191,10 +171,10 @@ export function FoodDay({ date, isToday, label }: { date: string; isToday: boole
                 </button>
                 <span className="font-mono text-[11px] text-text-dim tracking-[0.02em] shrink-0 text-right">
                   <span className="text-text">{e.macros.kcal}</span> kcal
-                  <span className="block text-[11px]">{e.macros.protein} g P</span>
+                  {(e.grams > 0 || e.macros.protein > 0) && <span className="block text-[11px]">{e.macros.protein} g P</span>}
                 </span>
                 <button
-                  onClick={() => remove(e)}
+                  onClick={() => removeEntry(e)}
                   aria-label={`Remove ${e.name}`}
                   className="relative after:absolute after:-inset-2 w-6 h-6 flex items-center justify-center bg-transparent border-none cursor-pointer text-text-faint hover:text-danger transition-colors shrink-0"
                 >
@@ -205,10 +185,25 @@ export function FoodDay({ date, isToday, label }: { date: string; isToday: boole
           </div>
         ))}
 
-        <AddRow onClick={() => setOpen({ entry: null })}>Add food</AddRow>
+        <AddRow onClick={() => setOpen({})}>Add food</AddRow>
+
+        {/* Today isn't over, so it never counts yet. */}
+        {!isToday && entries.length > 0 && (
+          <div className="px-[18px] py-3 flex items-center justify-between gap-4">
+            <p className="font-sans text-[12px] text-text-dim leading-[16px]">
+              {full ? 'Counts towards your averages.' : 'Not a full day of food, so your averages leave it out.'}
+            </p>
+            <button
+              onClick={() => setFullDays(days => ({ ...days, [date]: !full }))}
+              className="relative after:absolute after:-inset-3 shrink-0 bg-transparent border-none p-0 font-mono text-[11px] text-accent uppercase tracking-[0.06em] cursor-pointer"
+            >
+              {full ? 'Leave out' : 'Count it'}
+            </button>
+          </div>
+        )}
       </Card>
 
-      {open && <FoodSheet slot={open.slot} entry={open.entry} onSave={save} onClose={() => setOpen(null)} />}
+      {open && <FoodSheet date={date} {...open} onClose={() => setOpen(null)} />}
     </>
   )
 }

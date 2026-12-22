@@ -48,6 +48,16 @@ export function count(n: number, thing: string): string {
   return `${n} ${thing}${n === 1 ? '' : 's'}`
 }
 
+/** "1 roti" twice is "2 rotis", half of "1 bowl" is "½ bowl", and "100 g" twice is "2 × 100 g". */
+export function times(portion: string, n: number): string {
+  if (n === 1) return portion
+  const amount = n % 1 === 0.5 ? `${Math.floor(n) || ''}½` : String(n)
+  if (!portion.startsWith('1 ')) return `${amount} × ${portion}`
+  const thing = portion.slice(2)
+  if (n < 1 || !/[a-z]$/i.test(thing) || /\b(tsp|tbsp|small|medium|large|dry)$/i.test(thing)) return `${amount} ${thing}`
+  return `${amount} ${thing}${/(s|x|ch|sh)$/i.test(thing) ? 'es' : 's'}`
+}
+
 /** A change with its sign: "+2.5", "-1", "0". Rounded, as sums of decimals aren't exact. */
 export function signed(n: number): string {
   const rounded = +n.toFixed(2)

@@ -1,6 +1,8 @@
 import { SEED_FOODS } from './foods'
+import { lastDays } from './date'
+import { newId } from './id'
 import { KEYS, readJSON, readRaw, removeKey, writeJSON } from './storage'
-import { normaliseName as norm, sameName } from './text'
+import { normaliseName as norm, sameName, times } from './text'
 import { latestBodyWeightKg, latestBmr } from './stats'
 import type {
   Food, FoodEntry, Macros, MacroTargets, LegacyTargetOverrides, Settings, MealSlot,
@@ -52,34 +54,21 @@ export function setFoodPrefs(id: string, patch: Partial<Food>): boolean {
 /** True when the user has corrected this food's data. */
 export function hasFoodPrefs(id: string): boolean {
   const p = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})[id]
-  // `lastUsedAt` is bookkeeping, not an edit: a food that has only been logged
-  // must not read as "edited".
+  // Older versions also noted here when a food was last logged, which is no correction.
   return !!p && Object.keys(p).some(k => k !== 'lastUsedAt')
 }
 
-/** Drop the user's corrections, keeping their usage history. */
+/** Drop the user's corrections. */
 export function clearFoodPrefs(id: string): void {
-  const all = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
-  if (!all[id]) return
-  const { lastUsedAt } = all[id]
-  writeJSON(KEYS.FOOD_PREFS, { ...all, [id]: lastUsedAt !== undefined ? { lastUsedAt } : {} })
+  const { [id]: _, ...rest } = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
+  writeJSON(KEYS.FOOD_PREFS, rest)
 }
 
-/** Foods eaten in the last `days` days, most recently used first. */
-export function recentFoods(days = 30): Food[] {
-  const cutoff = Date.now() - days * 86_400_000
-  return resolveFoods()
-    .filter(f => f.lastUsedAt !== undefined && f.lastUsedAt >= cutoff)
-    .sort((a, b) => b.lastUsedAt! - a.lastUsedAt!)
-}
-
-/** Your foods and the built-in ones that match, best first. */
-export function searchFoods(query: string, limit = 30): Food[] {
+/** Your foods and the built-in ones that match, best first. Those in `eaten` go before equals. */
+export function searchFoods(query: string, limit = 30, eaten?: ReadonlyMap<string, unknown>): Food[] {
   const q = norm(query)
+  if (!q) return []
   const all = resolveFoods()
-  if (!q) return recentFoods().slice(0, limit)
-
-  const recentIds = new Set(recentFoods().map(f => f.id))
   // Catalog order is meaningful: the plainest form of a food is listed first, so
   // "milk" must surface cow's milk rather than whichever variant has the
   // shortest name. Ties break on this before falling back to length.
@@ -104,7 +93,7 @@ export function searchFoods(query: string, limit = 30): Food[] {
   return scored
     .sort((a, b) =>
       a.tier - b.tier ||
-      Number(recentIds.has(b.f.id)) - Number(recentIds.has(a.f.id)) ||
+      Number(!!eaten?.has(b.f.id)) - Number(!!eaten?.has(a.f.id)) ||
       (order.get(a.f.id)! - order.get(b.f.id)!))
     .slice(0, limit)
     .map(s => s.f)
@@ -162,44 +151,80 @@ export function portionOf(entry: FoodEntry, food: Food): { servingId?: string; q
     : { qty: entry.grams }
 }
 
+/** "2 rotis", "1½ katoris" or "90 g". */
+export function portionLabel(entry: FoodEntry, food = foodById(entry.foodId)): string {
+  if (entry.foodId === JUST_CALORIES) return 'Just calories'
+  // The food may have been edited or deleted since. The entry's own grams are the fact that survives.
+  const serving = food?.servings.find(s => s.id === entry.servingId)
+  return serving ? times(serving.label, entry.qty) : `${entry.grams} ${food?.liquid ? 'ml' : 'g'}`
+}
+
+// ─── New entries ─────────────────────────────────────────────────────────────
+
+/** The `foodId` of an entry without a food, when only its calories are known. */
+export const JUST_CALORIES = 'calories'
+
+/** Something to log: as much of a food as last time, or one portion of it. */
+export function newEntry(food: Food, slot: MealSlot, last?: FoodEntry): FoodEntry {
+  const { servingId, qty } = last ? portionOf(last, food) : { servingId: food.defaultServingId, qty: 1 }
+  return {
+    id: newId(), at: Date.now(), foodId: food.id, name: food.name, servingId, qty,
+    ...macrosFor(food, servingId, qty), slot,
+  }
+}
+
+/** The same thing eaten again, by the food's numbers as they are now. */
+function again(entry: FoodEntry, slot: MealSlot): FoodEntry {
+  return entry.foodId === JUST_CALORIES
+    ? { ...entry, id: newId(), at: Date.now(), slot }
+    : newEntry(foodOf(entry), slot, entry)
+}
+
+/** How a food was logged over the last 30 days. */
+interface Habit {
+  /** The last time, at this meal if it was ever eaten there. */
+  last: FoodEntry
+  /** How many times at this meal, and at any. */
+  here: number
+  all: number
+}
+
+/** What was logged over the last 30 days: this meal's most frequent foods first, then the others. */
+export function habits(slot: MealSlot, today: string): Map<string, Habit> {
+  const known = new Set(resolveFoods().map(f => f.id))
+  const found = new Map<string, Habit>()
+  for (const date of lastDays(today, 30)) {
+    for (const entry of dayEntries(date).sort((a, b) => b.at - a.at)) {
+      if (!known.has(entry.foodId)) continue
+      const h = found.get(entry.foodId) ?? { last: entry, here: 0, all: 0 }
+      if (entry.slot === slot && h.here++ === 0) h.last = entry
+      h.all++
+      found.set(entry.foodId, h)
+    }
+  }
+  return new Map([...found].sort(([, a], [, b]) => b.here - a.here || b.all - a.all))
+}
+
+/** The last different meals in this slot over the two weeks before `date`, ready to log again. */
+export function pastMeals(slot: MealSlot, date: string, limit = 3): { date: string; entries: FoodEntry[] }[] {
+  const seen = new Set<string>()
+  const meals: ReturnType<typeof pastMeals> = []
+  for (const day of lastDays(date, 15).slice(1)) {
+    const eaten = groupBySlot(dayEntries(day))[slot]
+    const foods = eaten.map(e => e.foodId).sort().join()
+    // One food on its own is already in the list of usual ones.
+    if (eaten.length < 2 || seen.has(foods)) continue
+    seen.add(foods)
+    meals.push({ date: day, entries: eaten.map(e => again(e, slot)) })
+    if (meals.length === limit) break
+  }
+  return meals
+}
+
 // ─── A day's entries ─────────────────────────────────────────────────────────
 
 export function dayEntries(date: string): FoodEntry[] {
   return readJSON<FoodEntry[]>(KEYS.foodDay(date), [])
-}
-
-/**
- * Record that a food was just used, so it surfaces in Recent next time.
- *
- * Called by whoever writes the day's entries. The day itself is persisted by
- * the component's `useLocalStorage`, which is the project's pattern for every
- * other Daily section and keeps the screen reactive, so this deliberately does
- * NOT write the entries too, rather than having two writers race for one key.
- */
-export function touchFood(id: string): void {
-  // Strictly increasing, not just `Date.now()`: two foods logged inside the same
-  // millisecond would otherwise tie, and "most recently used" would order them
-  // arbitrarily, which is exactly what happens when someone taps three Recent
-  // tiles in a row.
-  const foods = resolveFoods()
-  if (!foods.some(f => f.id === id)) return   // deleted since it was logged
-  const latest = foods.reduce((max, f) => Math.max(max, f.lastUsedAt ?? 0), 0)
-  const at = Math.max(Date.now(), latest + 1)
-  const own = userFoods().find(f => f.id === id)
-  if (own) saveFood({ ...own, lastUsedAt: at })
-  else setFoodPrefs(id, { lastUsedAt: at })
-}
-
-/**
- * True when a day's entries all came from the protein-checkbox migration.
- *
- * Those days only ever recorded which of a handful of supplements were ticked,
- * so their totals are a floor rather than a measurement. Showing them in an
- * average reads as a catastrophic deficit instead of "barely logged".
- */
-export function isMigratedDay(date: string): boolean {
-  const entries = dayEntries(date)
-  return entries.length > 0 && entries.every(e => e.migrated)
 }
 
 /** From the entries themselves, never the foods: correcting a food must not rewrite what was eaten. */
@@ -214,6 +239,20 @@ export function sumMacros(entries: FoodEntry[]): Macros {
 
 export function dayMacros(date: string): Macros {
   return sumMacros(dayEntries(date))
+}
+
+/**
+ * Whether a day was logged in full, so averages can use it. A day with only
+ * breakfast in it says nothing about how much was eaten. What you said about the
+ * day counts, or else it needs at least half of the calorie target.
+ */
+export function isFullDay(date: string): boolean {
+  const said = readJSON<Record<string, boolean>>(KEYS.FULL_DAYS, {})[date]
+  if (said !== undefined) return said
+  const entries = dayEntries(date)
+  // Days made from the old protein checkboxes only knew a few supplements.
+  if (entries.every(e => e.migrated)) return false
+  return sumMacros(entries).kcal >= (targets()?.kcal ?? 2000) / 2
 }
 
 /** A day's calories against the target. Up to 5% more is still a hit. */

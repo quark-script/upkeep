@@ -143,7 +143,6 @@ export interface Food {
   aliases?: string[]
   needsReview?: boolean      // migrated with estimated or missing macros
   createdAt: number
-  lastUsedAt?: number
 }
 
 /** One thing eaten. `grams` and `macros` are resolved at log time and stored,
@@ -151,7 +150,7 @@ export interface Food {
  *  the future without silently rewriting three months of history. */
 export interface FoodEntry {
   id: string
-  foodId: string
+  foodId: string             // or JUST_CALORIES, with 0 grams
   name: string               // captured at log time, survives food deletion
   servingId?: string         // absent = logged as a raw gram weight
   qty: number                // servings, or grams when servingId is absent
@@ -160,7 +159,7 @@ export interface FoodEntry {
   slot: MealSlot
   /** Reconstructed by the protein-checkbox migration rather than logged. Such a
    *  day recorded only which supplements were ticked, so its totals are a floor,
-   *  not a measurement: averages and charts exclude them. */
+   *  not a measurement: averages leave it out. */
   migrated?: boolean
   at: number
 }

@@ -54,10 +54,14 @@ Each cycle is pull, merge, push ([`src/lib/sync.ts`](../src/lib/sync.ts)):
 
 ## Food
 
-Search looks through recent foods, your own and a built-in table of common Indian foods with
-macros per 100 g ([`src/lib/foods.ts`](../src/lib/foods.ts)). Each food has household servings
-("1 bowl", "1 katori") as gram weights. An entry stores its grams and macros when logged, so
-correcting a food later changes only what comes after.
+Search looks through your own foods and a built-in table of common Indian foods with macros per
+100 g ([`src/lib/foods.ts`](../src/lib/foods.ts)). Each food has household servings ("1 bowl",
+"1 katori") as gram weights. An entry stores its grams and macros when logged, so correcting a
+food later changes only what comes after.
+
+What you usually eat at a meal, and how much, comes from the last 30 days of entries, so nothing
+else is stored for it. A day counts towards averages once it has half of your calorie target, or
+when you say it does (`upkeep:full-days`).
 
 ## Design
 

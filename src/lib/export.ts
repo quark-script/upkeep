@@ -6,11 +6,11 @@ import {
   latestBodyWeightKg,
 } from './stats'
 import { byDate, reading, TAPE_KEYS, type MeasureKey } from './measurements'
-import { targets, dayMacros, dayEntries, foodById, isMigratedDay } from './nutrition'
+import { targets, dayMacros, dayEntries, foodById, isFullDay, JUST_CALORIES } from './nutrition'
 import { adherence, isDue, scheduleLabel, type Ticks } from './routines'
 import { sleepDurationH, toHHMM } from './sleep'
 import { count, signed } from './text'
-import type { Session, MeasurementEntry, Profile, SleepEntry, Medicine, SkinStep } from './types'
+import type { FoodEntry, Session, MeasurementEntry, Profile, SleepEntry, Medicine, SkinStep } from './types'
 
 // ─── Shared ──────────────────────────────────────────────────────────────────
 
@@ -27,8 +27,16 @@ const clock = (time: number | undefined) => (time == null ? null : toHHMM(time))
 
 /** How a portion was entered. */
 function servingLabel(foodId: string, servingId: string | undefined): string {
+  if (foodId === JUST_CALORIES) return 'calories only'
   if (!servingId) return 'grams'
   return foodById(foodId)?.servings.find(s => s.id === servingId)?.label ?? 'serving'
+}
+
+/** An entry's weight and macros. One with only its calories has the rest as null. */
+function amounts({ foodId, grams, macros }: FoodEntry) {
+  return foodId === JUST_CALORIES
+    ? { grams: null, kcal: macros.kcal, protein: macros.protein || null, carbs: null, fat: null }
+    : { grams, ...macros }
 }
 
 // ─── Clean, self-describing report (JSON) ────────────────────────────────────
@@ -75,23 +83,22 @@ export function buildReport() {
       quality: value.quality ?? null,
     }))
 
+  const today = todayKey()
   const foodLog = readDayKeys<unknown>(DAY_PREFIXES.food)
     .map(({ date }) => ({
       date,
       ...dayMacros(date),
-      partial: isMigratedDay(date),
+      partial: date === today || !isFullDay(date),
       items: dayEntries(date).map(e => ({
         slot: e.slot,
         food: e.name,
         qty: e.qty,
         serving: servingLabel(e.foodId, e.servingId),
-        grams: e.grams,
-        ...e.macros,
+        ...amounts(e),
       })),
     }))
 
   // What's still open today isn't missed yet.
-  const today = todayKey()
   const meds = readJSON<Medicine[]>(KEYS.MEDICINES, [])
   const skin = readJSON<SkinStep[]>(KEYS.SKINCARE, [])
   const medName = new Map(meds.map(m => [m.id, m.dose ? `${m.name} ${m.dose}` : m.name]))
@@ -128,7 +135,7 @@ export function buildReport() {
       sleepQuality: 'self-rated 1 (wrecked) to 5 (fully rested); null when not rated',
       nutrition:
         'kcal, and protein, carbs and fat in grams. targets are the current ones. ' +
-        'partial = carried over from a version that only ticked protein sources, so the totals are not the whole day.',
+        'partial = today, or a day that was not logged in full, so the totals are not the whole day.',
       loadUnit:
         'kg = weightKg is the external load. ' +
         'bodyweight = weightKg is weight ADDED to the lifter (0 means unloaded). ' +
@@ -285,16 +292,12 @@ export function buildWeeklyDigest(today = todayKey()): string {
 
   // Nutrition
   const t = targets()
-  // Days reconstructed from the old protein checkboxes recorded supplements
-  // only; averaging them in would report a ~300 kcal/day intake that never
-  // happened. They are counted separately, not silently dropped. Today isn't
-  // over, so it would pull the average down too.
-  const allFoodDays = readDayKeys<unknown>(DAY_PREFIXES.food).filter(({ date }) => inWin(date) && date !== today)
-  const partial = allFoodDays.filter(({ date }) => isMigratedDay(date)).length
-  const foodDays = allFoodDays
-    .filter(({ date }) => !isMigratedDay(date))
-    .map(({ date }) => dayMacros(date))
-    .filter(m => m.kcal > 0 || m.protein > 0)
+  // A day that wasn't logged in full would pull the average down, and so would
+  // today, which isn't over. They're counted apart, not silently dropped.
+  const loggedDays = readDayKeys<FoodEntry[]>(DAY_PREFIXES.food)
+    .filter(({ date, value }) => inWin(date) && date !== today && value.length > 0)
+  const foodDays = loggedDays.filter(({ date }) => isFullDay(date)).map(({ date }) => dayMacros(date))
+  const partial = loggedDays.length - foodDays.length
   if (foodDays.length > 0) {
     const avg = (pick: (m: typeof foodDays[number]) => number) =>
       Math.round(foodDays.reduce((a, m) => a + pick(m), 0) / foodDays.length)
@@ -306,7 +309,7 @@ export function buildWeeklyDigest(today = todayKey()): string {
       L.push(`- Protein target (${t.protein} g) hit on ${proteinHit} of ${count(foodDays.length, 'logged day')}`)
     }
     if (partial > 0) {
-      L.push(`- ${count(partial, 'earlier day')} carried over from protein-only logging, excluded from these averages`)
+      L.push(`- ${count(partial, 'day')} not logged in full, left out of these averages`)
     }
     L.push('')
   }
@@ -383,9 +386,9 @@ export function foodToCSV(): string {
   readDayKeys<unknown>(DAY_PREFIXES.food).forEach(({ date }) => {
     const day = dayMacros(date)
     dayEntries(date).forEach(e => {
+      const { grams, kcal, protein, carbs, fat } = amounts(e)
       rows.push(csvRow([
-        date, e.slot, e.name, e.qty, servingLabel(e.foodId, e.servingId), e.grams,
-        e.macros.kcal, e.macros.protein, e.macros.carbs, e.macros.fat,
+        date, e.slot, e.name, e.qty, servingLabel(e.foodId, e.servingId), grams, kcal, protein, carbs, fat,
         day.kcal, day.protein, day.carbs, day.fat,
         t?.kcal ?? '', t?.protein ?? '', t?.carbs ?? '', t?.fat ?? '',
       ]))

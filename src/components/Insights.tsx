@@ -7,7 +7,7 @@ import { lastDays, parseKey } from '../lib/date'
 import { useLogDate } from '../lib/dateContext'
 import { change, readings, TAPE_FIELDS, type MeasureKey } from '../lib/measurements'
 import { KEYS, readJSON } from '../lib/storage'
-import { dayMacros, targets, isMigratedDay } from '../lib/nutrition'
+import { dayMacros, isFullDay, targets } from '../lib/nutrition'
 import {
   bestE1RM, exerciseName, finished, formatScore, latestBodyWeightKg, logUnit, prEvents,
 } from '../lib/stats'
@@ -290,17 +290,10 @@ export function MuscleBalance({ sessions }: { sessions: Session[] }) {
 
 const NUTRITION_DAYS = 30
 
-function macroSeries(days: string[]) {
-  // `partial` marks a day rebuilt from the old protein checkboxes: it recorded
-  // which supplements were ticked, not what was eaten, so it is drawn faintly
-  // and left out of the averages rather than presented as a real intake.
-  return days.map(d => ({ ...dayMacros(d), partial: isMigratedDay(d) }))
-}
-
 /** Calorie bars against their target, with weight as a line over the same days. */
-function CalorieChart({ kcal, partial, target, weights }: {
+function CalorieChart({ kcal, faded, target, weights }: {
   kcal: number[]
-  partial: boolean[]
+  faded: boolean[]
   target: number | null
   weights: (number | null)[]
 }) {
@@ -321,7 +314,7 @@ function CalorieChart({ kcal, partial, target, weights }: {
             height={`${h}%`}
             rx={1}
             className={target !== null && v >= target ? 'fill-success' : 'fill-accent'}
-            opacity={partial[i] ? 0.28 : 0.75}
+            opacity={faded[i] ? 0.28 : 0.75}
           />
         )
       })}
@@ -342,7 +335,12 @@ export function NutritionSection() {
   const { today } = useLogDate()
   const days = useMemo(() => lastDays(today, NUTRITION_DAYS).reverse(), [today])
 
-  const series = useMemo(() => macroSeries(days), [days])
+  // Today isn't over, so it's drawn like the others but never averaged.
+  const series = useMemo(() => days.map(date => {
+    const eaten = dayMacros(date)
+    const full = date !== today && isFullDay(date)
+    return { ...eaten, full, half: date !== today && !full && eaten.kcal > 0 }
+  }), [days, today])
   const t = useMemo(() => targets(), [])
 
   // Weight is measured now and then, so each day has the last reading up to it.
@@ -351,11 +349,9 @@ export function NutritionSection() {
     return days.map(d => readings(ms.filter(m => m.date <= d), 'weight').at(-1) ?? null)
   }, [days])
 
-  // Today isn't over, so it only counts while there is nothing else to go by.
-  const full = series.filter(m => !m.partial && (m.kcal > 0 || m.protein > 0))
-  const logged = full.length > 1 ? full.filter(m => m !== series.at(-1)) : full
-  const partialCount = series.filter(m => m.partial).length
-  if (full.length === 0 && partialCount === 0) {
+  const full = series.filter(m => m.full)
+  const half = series.filter(m => m.half).length
+  if (series.every(m => m.kcal === 0 && m.protein === 0)) {
     return (
       <Card>
         <EmptyState
@@ -368,7 +364,7 @@ export function NutritionSection() {
   }
 
   const avg = (pick: (m: Macros) => number) =>
-    logged.length === 0 ? 0 : Math.round(logged.reduce((a, m) => a + pick(m), 0) / logged.length)
+    full.length === 0 ? 0 : Math.round(full.reduce((a, m) => a + pick(m), 0) / full.length)
 
   const bars: { label: string; value: number; target: number | null }[] = [
     { label: 'Protein', value: avg(m => m.protein), target: t?.protein ?? null },
@@ -378,13 +374,13 @@ export function NutritionSection() {
 
   return (
     <div>
-      <SectionLabel right={`${full.length} LOGGED`}>Nutrition</SectionLabel>
+      <SectionLabel right={count(full.length, 'full day').toUpperCase()}>Nutrition</SectionLabel>
       <Card>
         <div className="flex items-baseline justify-between mb-1">
           <div>
             <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.12em]">Average day</p>
             <p className="font-serif text-[22px] text-text font-medium tracking-[-0.03em] mt-0.5">
-              {logged.length > 0 ? `${avg(m => m.kcal)} kcal` : 'Nothing logged yet'}
+              {full.length > 0 ? `${avg(m => m.kcal)} kcal` : 'No full day yet'}
             </p>
           </div>
           <p className="font-mono text-[11px] text-text-dim text-right leading-[16px]">
@@ -395,7 +391,7 @@ export function NutritionSection() {
 
         <CalorieChart
           kcal={series.map(m => m.kcal)}
-          partial={series.map(m => m.partial)}
+          faded={series.map(m => m.half)}
           target={t?.kcal ?? null}
           weights={weights}
         />
@@ -405,10 +401,10 @@ export function NutritionSection() {
           <span>{format(parseKey(days.at(-1)!), 'MMM d')}</span>
         </p>
 
-        {partialCount > 0 && (
+        {half > 0 && (
           <p className="font-sans text-[11px] text-text-faint leading-[15px] mt-2">
-            {partialCount} faded {partialCount === 1 ? 'day was' : 'days were'} carried over from
-            protein-only logging. Those totals are a floor, so they sit outside the average.
+            {count(half, 'faded day')} {half === 1 ? 'has' : 'have'} too little food for a full day, so the
+            average leaves {half === 1 ? 'it' : 'them'} out. If that was all you ate, tap "Count it" on that day.
           </p>
         )}
 

@@ -15,6 +15,7 @@ export const KEYS = {
   MIGRATIONS: `${PREFIX}migrations`,
   FOODS: `${PREFIX}foods`,
   FOOD_PREFS: `${PREFIX}food-prefs`,
+  FULL_DAYS: `${PREFIX}full-days`,
   TARGETS: `${PREFIX}macro-targets`,
   TARGET_SETUP: `${PREFIX}target-setup-version`,
   SETTINGS: `${PREFIX}settings`,

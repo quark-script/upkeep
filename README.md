@@ -23,7 +23,8 @@ Built with React, TypeScript, Tailwind CSS and [Supabase](https://supabase.com).
 - **Progress**: a 26-week consistency heatmap, body measurements over time, estimated one-rep max
   per lift, PRs and the balance between muscle groups
 - **Food**: calories and macros against targets you set, from a library of common Indian foods and
-  your own, in servings such as "1 bowl"
+  your own, in servings such as "1 bowl". Your usual foods come first, in the amount from last
+  time, and a past meal can be logged again in two taps
 - **Sleep**: phone away, in bed and awake, and how rested you felt
 - **Medicines and skincare**: daily, weekly, every few days or as needed; morning and night
   routines; how often you kept to them
