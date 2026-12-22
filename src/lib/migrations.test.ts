@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { migrateLegacyTargets, migrationFailures, restoreSnapshot, runMigrations, snapshots } from './migrations'
 import { targets } from './nutrition'
+import { todayKey } from './date'
 import { KEYS, readJSON, writeJSON } from './storage'
 import { memoryStorage } from './__fixtures__/memoryStorage'
-import type { FoodEntry, Session } from './types'
+import type { FoodEntry, Session, StoredDraft } from './types'
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage())
@@ -157,5 +158,57 @@ describe('legacy calorie target migration', () => {
 
     expect(targets()).toBeNull()
     expect(localStorage.getItem(KEYS.TARGET_SETUP)).toBeNull()
+  })
+})
+
+describe('drafts stored by older versions', () => {
+  const DAY = '2026-06-11'
+  const set = (weight: number, done = true) => ({ done, actW: weight, actR: 8 })
+  const stays = (patch: Partial<StoredDraft> = {}, date = DAY) => {
+    writeJSON(KEYS.workoutDraft(date), {
+      date, type: 'PUSH', mode: 'manual', updatedAt: 1, note: '', notes: {}, editingId: null, customExercises: [],
+      log: { 'bench-press': [set(60), set(62.5)], 'old-id': [set(20)], 'lateral-raise': [set(8, false)] },
+      ...patch,
+    } satisfies StoredDraft)
+    runMigrations()
+    return localStorage.getItem(KEYS.workoutDraft(date)) !== null
+  }
+
+  beforeEach(() => writeJSON(KEYS.SESSIONS, [{
+    id: 's1', date: DAY, type: 'PUSH', startedAt: 1, finishedAt: 2, note: 'Good one',
+    exercises: [
+      { exerciseId: 'cable-fly', name: 'Cable Fly', sets: [{ weight: 20, reps: 8, done: true }] },
+      { exerciseId: 'bench-press', name: 'Bench Press', sets: [{ weight: 60, reps: 8, done: true }, { weight: 62.5, reps: 8, done: true }] },
+    ],
+  }] satisfies Session[]))
+
+  it('go once everything in them is saved', () => {
+    expect(stays({ note: 'Good one ' })).toBe(false)
+    expect(stays({ note: 'Good one', editingId: 's1' })).toBe(false)
+  })
+
+  it('go when nothing was ticked or noted', () => {
+    const log = { 'bench-press': [set(60, false)] }
+    expect(stays({ log })).toBe(false)
+    expect(stays({ log }, '2026-06-12')).toBe(false)
+  })
+
+  it('stay when they hold something that is not saved', () => {
+    const note = 'Good one'
+    expect(stays({ note }, '2026-06-12')).toBe(true)
+    expect(stays({ note, type: 'PULL' })).toBe(true)
+    expect(stays({ note: 'Another note' })).toBe(true)
+    expect(stays({ note, notes: { 'bench-press': 'Slower' } })).toBe(true)
+    expect(stays({ note, editingId: 's1', log: { 'bench-press': [set(60), set(65)], 'old-id': [set(20)] } })).toBe(true)
+  })
+
+  it('stay on the current day, and when this version stored them', () => {
+    const log = { 'bench-press': [set(60, false)] }
+    expect(stays({ log }, todayKey())).toBe(true)
+    expect(stays({ log, exercises: [] })).toBe(true)
+  })
+
+  it("don't stop the app from starting when one can't be read", () => {
+    expect(stays({ log: { 'bench-press': null } as unknown as StoredDraft['log'] })).toBe(true)
   })
 })

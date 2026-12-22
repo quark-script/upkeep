@@ -1,4 +1,5 @@
 import { EXERCISES } from './data'
+import { currentDay, readDraft } from './draft'
 import { customExercises, exerciseById, upsertCustom } from './library'
 import { normaliseName, sameName } from './text'
 import {
@@ -9,7 +10,7 @@ import {
   KEYS, DAY_PREFIXES, SNAPSHOT_PREFIX, allData, parseJSON, portable, readJSON, removeKey, replaceAll,
 } from './storage'
 import type {
-  Session, Exercise, WorkoutType, LiveLog,
+  Session, Exercise, ExerciseLog, WorkoutType, LiveLog,
   Food, FoodEntry, MealSlot, ProteinItem,
 } from './types'
 
@@ -447,9 +448,53 @@ export function migrateLegacyTargets(): boolean {
   return true
 }
 
+// ─── Drafts with nothing new in them ─────────────────────────────────────────
+
+/**
+ * Everything ticked or noted, to tell whether a draft is already saved. The lifts
+ * go unnamed: an old draft can still hold an id from before they were merged above.
+ */
+function contents(note: string | undefined, lifts: Pick<ExerciseLog, 'sets' | 'note'>[]): string {
+  return JSON.stringify([note?.trim() ?? '', ...lifts
+    .map(l => JSON.stringify([l.note?.trim() ?? '', l.sets.filter(s => s.done).map(s => [s.weight, s.reps])]))
+    .filter(l => l !== '["",[]]')
+    .sort()])
+}
+
+/**
+ * Opening a past day used to store a draft of it, changed or not, and some drafts
+ * outlived the workout they became. Each would show as changes to save, or as an
+ * unfinished workout that counts twice once it's saved.
+ *
+ * Runs on every start, as sync or a backup can bring in more.
+ */
+function dropStaleDrafts(): void {
+  const sessions = readJSON<Session[]>(KEYS.SESSIONS, [])
+  const today = currentDay()
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(DAY_PREFIXES.draft)) continue
+    const date = key.slice(DAY_PREFIXES.draft.length)
+    try {
+      const draft = readDraft(date)
+      // One with `exercises` is from a version that stores nothing until a change.
+      if (!draft || draft.exercises || date >= today) continue
+      const held = contents(draft.note, Object.entries(draft.log).map(([id, sets]) => ({
+        note: draft.notes?.[id],
+        sets: sets.map(s => ({ weight: s.actW, reps: s.actR, done: s.done })),
+      })))
+      const saved = sessions.some(s =>
+        s.date === date && s.type === draft.type && contents(s.note, s.exercises) === held)
+      if (saved || held === contents('', [])) removeKey(key)
+    } catch (err) {
+      console.warn(`could not check draft ${key}`, err)
+    }
+  }
+}
+
 /** Every migration this build knows about, in order. Called once from main.tsx. */
 export function runMigrations(): void {
   runOnce('orphan-exercises-v1', migrateOrphanExercises)
   runOnce('protein-days-v1', migrateProteinDays)
   if (isLegacyTargetInstall()) runOnce('manual-targets-v1', migrateLegacyTargets)
+  dropStaleDrafts()
 }
