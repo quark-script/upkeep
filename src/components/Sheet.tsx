@@ -17,7 +17,23 @@ function Dialog({ labelledBy, onClose, className, children }: {
     const el = ref.current!
     el.showModal()
     el.querySelector<HTMLElement>('[data-autofocus]')?.focus()
-    return () => el.close()
+    // A phone's keyboard covers the bottom of the page without resizing it, so
+    // the dialog keeps to the part that can be seen.
+    const view = window.visualViewport
+    const fit = () => {
+      if (!view || view.scale > 1) return   // zoomed in, which is no keyboard
+      el.style.top = `${view.offsetTop}px`
+      el.style.height = `${view.height}px`
+      if (el.contains(document.activeElement)) document.activeElement!.scrollIntoView({ block: 'nearest' })
+    }
+    fit()
+    view?.addEventListener('resize', fit)
+    view?.addEventListener('scroll', fit)
+    return () => {
+      view?.removeEventListener('resize', fit)
+      view?.removeEventListener('scroll', fit)
+      el.close()
+    }
   }, [])
 
   return (
@@ -45,7 +61,7 @@ export function Sheet({ title, kicker, onClose, children }: {
   const id = useId()
   return (
     <Dialog labelledBy={id} onClose={onClose} className="items-end md:items-center">
-      <div className="relative w-full max-w-md max-h-[86dvh] flex flex-col bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card pb-[max(12px,env(safe-area-inset-bottom))] md:pb-0">
+      <div className="relative w-full max-w-md max-h-[86%] flex flex-col bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card pb-[max(12px,env(safe-area-inset-bottom))] md:pb-0">
         <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3 shrink-0">
           <div className="min-w-0">
             {kicker && (
