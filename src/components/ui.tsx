@@ -116,6 +116,29 @@ export function Btn({ children, variant = 'primary', onClick, disabled, classNam
   )
 }
 
+// ─── Chip ──────────────────────────────────────────────────────────────────
+
+/** A small choice among others, or with `on` left out something to add. */
+export function Chip({ on, onClick, className = 'px-3', children }: {
+  on?: boolean
+  onClick: () => void
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={on}
+      className={`${className} py-2.5 rounded-pill border font-mono text-[12px] tracking-[0.02em] font-medium cursor-pointer transition-colors ${
+        on ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
+           : 'bg-transparent border-[var(--color-panel-border)] text-text-dim'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
 // ─── ActionRow ─────────────────────────────────────────────────────────────
 
 /** A line in a list of settings. Without `onClick` it only says something. */

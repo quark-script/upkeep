@@ -52,16 +52,18 @@ function Dialog({ labelledBy, onClose, className, children }: {
 // ─── Sheet ───────────────────────────────────────────────────────────────────
 // Slides up from the bottom on a phone, sits in the middle on a wider screen.
 
-export function Sheet({ title, kicker, onClose, children }: {
+export function Sheet({ title, kicker, tall, onClose, children }: {
   title: string
   kicker?: string
+  /** As high as it goes, so a search field stays put while the results change. */
+  tall?: boolean
   onClose: () => void
   children: ReactNode
 }) {
   const id = useId()
   return (
     <Dialog labelledBy={id} onClose={onClose} className="items-end md:items-center">
-      <div className="relative w-full max-w-md max-h-[86%] flex flex-col bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card pb-[max(12px,env(safe-area-inset-bottom))] md:pb-0">
+      <div className={`relative w-full max-w-md ${tall ? 'h-[86%]' : 'max-h-[86%]'} flex flex-col bg-panel border border-[var(--color-panel-border)] rounded-t-[24px] md:rounded-card-lg shadow-card pb-[max(12px,env(safe-area-inset-bottom))] md:pb-0`}>
         <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3 shrink-0">
           <div className="min-w-0">
             {kicker && (

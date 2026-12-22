@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SEED_FOODS } from './foods'
 import {
   clearTargets, deleteFood, foodById, foodOf, habits, isFullDay, JUST_CALORIES, kcalStatus, macrosFor, newEntry,
   pastMeals, portionLabel, portionOf, saveFood, setTargets, targets,
@@ -150,6 +151,20 @@ describe('foods', () => {
     const old = (servingId: string, grams: number) => portionLabel({ ...eaten, foodId: 'roti', servingId, qty: 1, grams })
     expect(old('roti:2-rotis', 2 * roti.servings[0].grams)).toBe('2 rotis')
     expect(old('roti:1-bowl', 150)).toBe('150 g')
+  })
+
+  it('come in your own katoris once you have measured them', () => {
+    const logged = newEntry(foodById('dal-toor')!, 'lunch')
+    expect(logged).toMatchObject({ servingId: 'katori', grams: 155 })
+    const own = { ...foodById('dal-toor')!, id: 'custom:1', name: 'My dal', source: 'custom' as const }
+    saveFood(own)
+    writeJSON(KEYS.KITCHEN, { katori: 180 })
+
+    expect(newEntry(foodById('dal-toor')!, 'lunch', logged)).toMatchObject({ servingId: 'katori', qty: 1, grams: 186 })
+    // What you logged stays as it was, and so do the foods you added.
+    expect([portionLabel(logged), logged.grams]).toEqual(['1 katori', 155])
+    expect(foodById('custom:1')!.servings).toEqual(own.servings)
+    expect(foodById('egg')!.servings).toEqual(SEED_FOODS.find(f => f.id === 'egg')!.servings)
   })
 
   it('keep a correction to a built-in one apart from your own', () => {

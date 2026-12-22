@@ -4,7 +4,7 @@ import { searchFoods } from './search'
 import { memoryStorage } from './__fixtures__/memoryStorage'
 
 const names = (query: string, eaten: string[] = []) =>
-  searchFoods(query, 30, new Map(eaten.map(id => [id, null]))).map(f => f.name)
+  searchFoods(query, { eaten: new Map(eaten.map(id => [id, null])) }).map(f => f.name)
 
 describe('searching for a food', () => {
   beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()))
@@ -27,6 +27,16 @@ describe('searching for a food', () => {
     for (const typed of ['masala dosa', 'dosa masala', 'dosa mas', 'masaladosa']) expect(names(typed)[0]).toBe('Masala Dosa')
     expect(names('milk shake')[0]).toBe('Milkshake')
     expect(names('boiled egg')).toEqual(['Egg (whole, boiled)'])
+  })
+
+  it('puts what you cook with first for a recipe', () => {
+    const forRecipe = (query: string) => searchFoods(query, { cooking: true }).map(f => f.name)
+    expect(forRecipe('rice')[0]).toBe('Rice (raw)')
+    expect(forRecipe('dal')[0]).toBe('Toor Dal (dry)')
+    expect(forRecipe('milk')[0]).toBe('Milk (cow, whole)')
+    expect(forRecipe('egg')[0]).toBe('Egg (raw)')
+    // Few start from a finished dish.
+    expect(forRecipe('dal').indexOf('Toor Dal (cooked)')).toBeGreaterThan(forRecipe('dal').indexOf('Chana / Chana Dal (dry)'))
   })
 
   it('forgives how a word is spelled', () => {

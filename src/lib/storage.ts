@@ -16,6 +16,7 @@ export const KEYS = {
   FOODS: `${PREFIX}foods`,
   FOOD_PREFS: `${PREFIX}food-prefs`,
   FULL_DAYS: `${PREFIX}full-days`,
+  KITCHEN: `${PREFIX}kitchen`,
   TARGETS: `${PREFIX}macro-targets`,
   TARGET_SETUP: `${PREFIX}target-setup-version`,
   SETTINGS: `${PREFIX}settings`,

@@ -1,7 +1,7 @@
 import { SEED_FOODS } from './foods'
 import { lastDays } from './date'
 import { newId } from './id'
-import { r1 } from './recipe'
+import { inKitchen, kitchen, r1 } from './recipe'
 import { KEYS, readJSON, readRaw, removeKey, writeJSON } from './storage'
 import { times } from './text'
 import { latestBodyWeightKg, latestBmr } from './stats'
@@ -17,15 +17,27 @@ export function userFoods(): Food[] {
   return readJSON<Food[]>(KEYS.FOODS, [])
 }
 
+function foodPrefs(): Record<string, Partial<Food>> {
+  return readJSON(KEYS.FOOD_PREFS, {})
+}
+
+let resolved: { from: string; foods: Food[] } | undefined
+
 /** Seed catalog plus user foods, each with its sparse overrides applied. */
 export function resolveFoods(): Food[] {
-  const prefs = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
-  return [...SEED_FOODS, ...userFoods()].map(f => {
+  // Every row on a screen asks, so this is worked out only when something changed.
+  const from = [KEYS.FOODS, KEYS.FOOD_PREFS, KEYS.KITCHEN].map(readRaw).join()
+  if (resolved?.from === from) return resolved.foods
+
+  const prefs = foodPrefs(), sizes = kitchen()
+  const foods = [...SEED_FOODS.map(f => inKitchen(f, sizes)), ...userFoods()].map(f => {
     const own = prefs[f.id]
     if (!own) return f
     // Where the built-in numbers are from says nothing about yours.
     return { ...f, ...(own.per100 && { basis: undefined, recipe: undefined }), ...own }
   })
+  resolved = { from, foods }
+  return foods
 }
 
 export function foodById(id: string): Food | undefined {
@@ -35,12 +47,16 @@ export function foodById(id: string): Food | undefined {
 /**
  * Save a food: one of yours as it is, a built-in one as your corrections to it.
  * Built-in foods come first in `resolveFoods`, so a copy under the same id would
- * never be seen.
+ * never be seen. Only what's different is a correction, and the rest stays as built in.
  */
 export function saveFood(food: Food): boolean {
-  if (food.source === 'seed') {
-    const { name, brand, per100, servings, defaultServingId, needsReview } = food
-    return setFoodPrefs(food.id, { name, brand, per100, servings, defaultServingId, needsReview })
+  const seed = SEED_FOODS.find(f => f.id === food.id)
+  if (seed) {
+    const known: Partial<Food> = inKitchen(seed, kitchen())
+    const same = (key: keyof Food) => JSON.stringify(food[key]) === JSON.stringify(known[key])
+    const own = Object.fromEntries((Object.keys(food) as (keyof Food)[]).filter(key => !same(key)).map(key => [key, food[key]]))
+    const { [food.id]: _, ...others } = foodPrefs()
+    return writeJSON(KEYS.FOOD_PREFS, Object.keys(own).length ? { ...others, [food.id]: own } : others)
   }
   const foods = userFoods()
   const known = foods.some(f => f.id === food.id)
@@ -53,20 +69,20 @@ export function deleteFood(id: string): void {
 }
 
 export function setFoodPrefs(id: string, patch: Partial<Food>): boolean {
-  const prefs = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
+  const prefs = foodPrefs()
   return writeJSON(KEYS.FOOD_PREFS, { ...prefs, [id]: { ...prefs[id], ...patch } })
 }
 
 /** True when the user has corrected this food's data. */
 export function hasFoodPrefs(id: string): boolean {
-  const p = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})[id]
+  const p = foodPrefs()[id]
   // Older versions also noted here when a food was last logged, which is no correction.
   return !!p && Object.keys(p).some(k => k !== 'lastUsedAt')
 }
 
 /** Drop the user's corrections. */
 export function clearFoodPrefs(id: string): void {
-  const { [id]: _, ...rest } = readJSON<Record<string, Partial<Food>>>(KEYS.FOOD_PREFS, {})
+  const { [id]: _, ...rest } = foodPrefs()
   writeJSON(KEYS.FOOD_PREFS, rest)
 }
 
@@ -77,7 +93,7 @@ export function clearFoodPrefs(id: string): void {
  * `servingId` absent means `qty` IS the gram weight.
  */
 export function macrosFor(
-  food: Food,
+  food: Pick<Food, 'per100' | 'servings'>,
   servingId: string | undefined,
   qty: number,
 ): { grams: number; macros: Macros } {
@@ -136,13 +152,15 @@ export function portionLabel(entry: Portion, food = foodOf(entry)): string {
 /** The `foodId` of an entry without a food, when only its calories are known. */
 export const JUST_CALORIES = 'calories'
 
-/** Something to log: as much of a food as last time, or one portion of it. */
-export function newEntry(food: Food, slot: MealSlot, last?: FoodEntry): FoodEntry {
+/** As much of a food as last time, or one portion of it. */
+export function newPortion(food: Food, last?: Portion): Portion {
   const { servingId, qty } = last ? portionOf(last, food) : { servingId: food.defaultServingId, qty: 1 }
-  return {
-    id: newId(), at: Date.now(), foodId: food.id, name: food.name, servingId, qty,
-    ...macrosFor(food, servingId, qty), slot,
-  }
+  return { id: newId(), foodId: food.id, name: food.name, servingId, qty, ...macrosFor(food, servingId, qty) }
+}
+
+/** That, to log. */
+export function newEntry(food: Food, slot: MealSlot, last?: FoodEntry): FoodEntry {
+  return { ...newPortion(food, last), at: Date.now(), slot }
 }
 
 /** The same thing eaten again, by the food's numbers as they are now. */

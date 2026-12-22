@@ -61,7 +61,12 @@ function distance(typed: Word, word: Word): number {
  * which has the plainest form of a food at the top. Words can be in any order. A
  * misspelled or missing one only counts when nothing matches without it.
  */
-export function searchFoods(query: string, limit = 30, eaten?: ReadonlyMap<string, unknown>): Food[] {
+export function searchFoods(query: string, { limit = 30, eaten, cooking = false }: {
+  limit?: number
+  eaten?: ReadonlyMap<string, unknown>
+  /** For a recipe: raw food goes first among equals, and dishes go last. */
+  cooking?: boolean
+} = {}): Food[] {
   const { phrase, words, joined } = readName(query)
   if (!phrase) return []
   // How many is asked once a food is picked: "2 eggs" looks for eggs.
@@ -87,12 +92,12 @@ export function searchFoods(query: string, limit = 30, eaten?: ReadonlyMap<strin
   const best = found.filter(f => f.hits === most)
   const far = (f: { rank: number }) => Math.floor(f.rank / 4)
   const closest = Math.max(2, Math.min(...best.map(far)))
+  const last = (f: Food) => Number(!!(cooking ? f.recipe : f.raw))
+  const first = (f: Food) => Number(!!(cooking ? f.raw : eaten?.has(f.id)))
   return best
     .filter(f => far(f) <= closest)
     .sort((a, b) =>
-      Number(!!a.food.raw) - Number(!!b.food.raw) ||
-      a.rank - b.rank ||
-      Number(!!eaten?.has(b.food.id)) - Number(!!eaten?.has(a.food.id)))
+      last(a.food) - last(b.food) || a.rank - b.rank || first(b.food) - first(a.food))
     .slice(0, limit)
     .map(f => f.food)
 }

@@ -17,12 +17,14 @@ const MACROS: { key: keyof Macros; label: string }[] = [
 const blankPortion = () => ({ id: newId(), label: '', grams: '' })
 
 /** The inside of a sheet for adding a food, or correcting one. */
-export function FoodForm({ food, name: initialName = '', onSave, children }: {
+export function FoodForm({ food, name: initialName = '', onSave, onCook, children }: {
   /** The one to correct. Without it, this makes a new one. */
   food?: Food
   /** What to call a new one, until it's changed. */
   name?: string
   onSave: (food: Food) => void
+  /** Opens the recipe of a dish, to change that instead. */
+  onCook?: () => void
   /** A second button, next to Save. */
   children?: ReactNode
 }) {
@@ -49,9 +51,12 @@ export function FoodForm({ food, name: initialName = '', onSave, children }: {
       return p.label.trim() && grams ? [{ id: p.id, label: p.label.trim(), grams }] : []
     })
     if (!servings.some(s => s.grams === 100)) servings.push({ id: newId(), label: `100 ${unit}`, grams: 100 })
+    const typed = MACROS.some(({ key }) => macros[key] !== food?.per100[key])
 
     onSave({
       ...(food ?? { id: `custom:${newId()}`, source: 'custom', createdAt: Date.now() }),
+      // Numbers typed here are from neither.
+      ...(typed && { basis: undefined, recipe: undefined }),
       name: name.trim(),
       brand: brand.trim() || undefined,
       per100: macros,
@@ -102,7 +107,7 @@ export function FoodForm({ food, name: initialName = '', onSave, children }: {
               These macros work out to {Math.round(derived)} kcal. Save anyway if the label says otherwise.
             </p>
           )}
-          {food && <div className="mt-2.5"><Source food={food} /></div>}
+          {food && <div className="mt-2.5"><Source food={food} onCook={onCook} /></div>}
         </div>
 
         <div className="flex flex-col gap-2">

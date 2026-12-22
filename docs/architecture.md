@@ -65,6 +65,12 @@ each with the number it has there. A dish has none of its own: it's worked out f
 recipe, which the app shows, because oil and water differ from kitchen to kitchen. To add one,
 give it its ingredients in grams and what it weighs when it's done.
 
+A recipe of your own ([`src/lib/recipe.ts`](../src/lib/recipe.ts)) works the same way, and what it
+weighs can come from how many katoris it fills. Change a built-in food, or a dish to the way you
+make it, and only what's different is stored (`upkeep:food-prefs`); the rest keeps up with the
+table. The size of your katori, bowl, glass and teacup (`upkeep:kitchen`) goes for every built-in
+food logged from then on.
+
 What you usually eat at a meal, and how much, comes from the last 30 days of entries, so nothing
 else is stored for it. A day counts towards averages once it has half of your calorie target, or
 when you say it does (`upkeep:full-days`).

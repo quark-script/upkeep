@@ -1,17 +1,23 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type InputHTMLAttributes } from 'react'
 import { useNavigate } from 'react-router'
 import {
   ChevronLeft, AlertTriangle, Trash2,
 } from 'lucide-react'
+import { useFoods } from '../hooks/useFoods'
+import { useLocalStorage } from '../hooks/useLocalStorage'
+import { useNumberField } from '../hooks/useNumberField'
 import {
-  targets, setTargets, clearTargets, resolveFoods, saveFood, deleteFood, clearFoodPrefs, hasFoodPrefs,
+  targets, setTargets, clearTargets, saveFood, deleteFood, clearFoodPrefs, hasFoodPrefs,
 } from '../lib/nutrition'
+import { KITCHEN, type Kitchen } from '../lib/recipe'
 import { searchFoods } from '../lib/search'
+import { KEYS } from '../lib/storage'
 import { toNumber } from '../lib/text'
 import { useToast } from '../lib/toast'
 import type { Food, MacroTargets } from '../lib/types'
-import { PageTitle, Card, Btn, Pill, Divider, SearchField, SectionLabel } from '../components/ui'
+import { AddRow, PageTitle, Card, Btn, Pill, Divider, SearchField, SectionLabel } from '../components/ui'
 import { FoodForm } from '../components/FoodForm'
+import { RecipeSheet } from '../components/RecipeSheet'
 import { Sheet, Confirm } from '../components/Sheet'
 
 const TARGET_FIELDS: { key: keyof MacroTargets; label: string; unit: string }[] = [
@@ -20,6 +26,19 @@ const TARGET_FIELDS: { key: keyof MacroTargets; label: string; unit: string }[] 
   { key: 'carbs',   label: 'Carbs',    unit: 'g' },
   { key: 'fat',     label: 'Fat',      unit: 'g' },
 ]
+
+function NumberRow({ label, unit, ...input }: { label: string; unit: string } & InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <label className="flex items-center gap-3">
+      <span className="flex-1 font-sans text-[13.5px] text-text font-medium">{label}</span>
+      <input
+        {...input}
+        className="w-[92px] bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-2 font-mono text-[16px] text-center text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors"
+      />
+      <span className="font-mono text-[11px] text-text-faint uppercase w-[34px]">{unit}</span>
+    </label>
+  )
+}
 
 function TargetEditor({ saved, onSave, onClear }: {
   saved: MacroTargets | null
@@ -41,17 +60,15 @@ function TargetEditor({ saved, onSave, onClear }: {
         </p>
         <div className="flex flex-col gap-3.5">
           {TARGET_FIELDS.map(({ key, label, unit }) => (
-            <label key={key} className="flex items-center gap-3">
-              <span className="flex-1 font-sans text-[13.5px] text-text font-medium">{label}</span>
-              <input
-                inputMode="numeric"
-                value={text(key)}
-                onChange={e => setTyped(t => ({ ...t, [key]: e.target.value }))}
-                placeholder="–"
-                className="w-[92px] bg-panel-inset border border-[var(--color-panel-border)] rounded-card px-2.5 py-2 font-mono text-[16px] text-center text-text outline-none focus:border-accent placeholder:text-text-faint transition-colors"
-              />
-              <span className="font-mono text-[11px] text-text-faint uppercase w-[34px]">{unit}</span>
-            </label>
+            <NumberRow
+              key={key}
+              label={label}
+              unit={unit}
+              inputMode="numeric"
+              value={text(key)}
+              onChange={e => setTyped(t => ({ ...t, [key]: e.target.value }))}
+              placeholder="–"
+            />
           ))}
         </div>
         <div className="flex gap-2 mt-4">
@@ -59,6 +76,46 @@ function TargetEditor({ saved, onSave, onClear }: {
           <Btn className="flex-1" disabled={!valid} onClick={() => { setTyped({}); onSave(values) }}>
             Save targets
           </Btn>
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+// ─── Kitchen ─────────────────────────────────────────────────────────────────
+
+const MEASURES: { key: keyof Kitchen; label: string }[] = [
+  { key: 'katori', label: 'Katori' },
+  { key: 'bowl',   label: 'Bowl' },
+  { key: 'glass',  label: 'Glass' },
+  { key: 'cup',    label: 'Teacup' },
+]
+
+function Measure({ label, ml, onChange }: { label: string; ml: number; onChange: (ml: number) => void }) {
+  // Not the 1 and the 18 on the way to 180.
+  const field = useNumberField(ml, n => { if (n >= 20) onChange(n) })
+  return <NumberRow label={label} unit="ml" {...field} />
+}
+
+function KitchenEditor() {
+  const [own, setOwn] = useLocalStorage<Partial<Kitchen>>(KEYS.KITCHEN, {})
+  return (
+    <div>
+      <SectionLabel>Your kitchen</SectionLabel>
+      <Card>
+        <p className="font-sans text-[12.5px] text-text-dim leading-[18px] mb-4">
+          Built-in foods go by these sizes. To measure yours, weigh it empty and then full of water:
+          the difference in grams is its size in ml.
+        </p>
+        <div className="flex flex-col gap-3.5">
+          {MEASURES.map(({ key, label }) => (
+            <Measure
+              key={key}
+              label={label}
+              ml={own[key] ?? KITCHEN[key]}
+              onChange={ml => setOwn(o => ({ ...o, [key]: ml }))}
+            />
+          ))}
         </div>
       </Card>
     </div>
@@ -73,11 +130,12 @@ export default function NutritionSettings() {
   const [version, setVersion] = useState(0)
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<Food | null>(null)
+  const [cooking, setCooking] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<Food | null>(null)
 
   const bump = () => setVersion(v => v + 1)
   const t = useMemo(() => targets(), [version])
-  const all = useMemo(() => resolveFoods(), [version])
+  const all = useFoods()
   const review = all.filter(f => f.needsReview)
 
   // Every food is editable, seed included: a wrong per-100g value would
@@ -85,10 +143,19 @@ export default function NutritionSettings() {
   // correct it. The ones you added or corrected are listed without a search.
   const searching = query.trim() !== ''
   const listed = useMemo(
-    () => (searching ? searchFoods(query, 100) : all.filter(f => f.source === 'custom' || hasFoodPrefs(f.id))),
+    () => (searching ? searchFoods(query, { limit: 100 }) : all.filter(f => f.source === 'custom' || hasFoodPrefs(f.id))),
     [all, query, searching])
 
   const put = (value: MacroTargets, message: string) => { setTargets(value); bump(); toast({ message }) }
+
+  // Your own recipe opens as one. Everything else opens as its numbers.
+  const edit = (food: Food) => { setEditing(food); setCooking(!!food.recipe && !food.recipe.typical) }
+  const done = () => { setEditing(null); setCooking(false) }
+  const save = (food: Food) => {
+    if (!saveFood(food)) return
+    done()
+    toast({ message: `${food.name} saved` })
+  }
 
   const clear = () => {
     clearTargets()
@@ -99,6 +166,10 @@ export default function NutritionSettings() {
       onAction: () => { if (t) put(t, 'Targets restored') },
     })
   }
+
+  const reset = editing?.source === 'seed' && hasFoodPrefs(editing.id) && (
+    <Btn variant="secondary" onClick={() => { clearFoodPrefs(editing.id); done() }}>Reset</Btn>
+  )
 
   return (
     <>
@@ -114,6 +185,8 @@ export default function NutritionSettings() {
 
         <TargetEditor saved={t} onSave={value => put(value, 'Targets saved')} onClear={clear} />
 
+        <KitchenEditor />
+
         {/* ── Needs review ── */}
         {review.length > 0 && (
           <div>
@@ -123,7 +196,7 @@ export default function NutritionSettings() {
                 <div key={f.id}>
                   {i > 0 && <Divider />}
                   <button
-                    onClick={() => setEditing(f)}
+                    onClick={() => edit(f)}
                     className="w-full flex items-center gap-3 px-4 py-3.5 text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset/50 transition-colors"
                   >
                     <div className="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 bg-warn/10">
@@ -153,7 +226,7 @@ export default function NutritionSettings() {
                 {i > 0 && <Divider />}
                 <div className="flex items-center gap-2 pr-3">
                   <button
-                    onClick={() => setEditing(f)}
+                    onClick={() => edit(f)}
                     className="flex-1 min-w-0 flex items-center gap-3 px-4 py-3 text-left bg-transparent border-none cursor-pointer hover:bg-panel-inset/50 transition-colors"
                   >
                     <span className="flex-1 min-w-0">
@@ -183,27 +256,17 @@ export default function NutritionSettings() {
                 {searching ? 'No matches.' : 'Search for a food to see its numbers or correct them. Yours will be listed here.'}
               </p>
             )}
+            <Divider />
+            <AddRow onClick={() => setCooking(true)}>New recipe</AddRow>
           </Card>
         </div>
       </div>
 
-      {editing && (
-        <Sheet title={editing.name} onClose={() => setEditing(null)}>
-          <FoodForm
-            food={editing}
-            onSave={food => {
-              if (!saveFood(food)) return
-              bump()
-              setEditing(null)
-              toast({ message: `${food.name} saved` })
-            }}
-          >
-            {editing.source === 'seed' && hasFoodPrefs(editing.id) && (
-              <Btn variant="secondary" onClick={() => { clearFoodPrefs(editing.id); bump(); setEditing(null) }}>
-                Reset
-              </Btn>
-            )}
-          </FoodForm>
+      {cooking && <RecipeSheet food={editing ?? undefined} onSave={save} onClose={done}>{reset}</RecipeSheet>}
+
+      {editing && !cooking && (
+        <Sheet title={editing.name} onClose={done}>
+          <FoodForm food={editing} onSave={save} onCook={() => setCooking(true)}>{reset}</FoodForm>
         </Sheet>
       )}
 
@@ -215,7 +278,6 @@ export default function NutritionSettings() {
             deleteFood(confirmDelete.id)
             toast({ message: `${confirmDelete.name} deleted` })
             setConfirmDelete(null)
-            bump()
           }}
           onClose={() => setConfirmDelete(null)}
         >

@@ -1,4 +1,4 @@
-import { per100Of } from './recipe'
+import { KITCHEN, per100Of } from './recipe'
 import type { Food, Macros } from './types'
 
 /**
@@ -8,8 +8,6 @@ import type { Food, Macros } from './types'
  * the number given. Where that has nothing Indian, it's the nearest food there is,
  * named after the number. A dish is worked out from a typical home recipe. No two
  * kitchens cook it alike, so the app shows the recipe next to the numbers.
- *
- * A katori here holds 150 ml, a teacup 150 ml, and a bowl or a glass 250 ml.
  */
 
 type Numbers = [kcal: number, protein: number, carbs: number, fat: number]
@@ -21,7 +19,7 @@ function add(id: string, name: string, per100: Macros, portions: Amounts, also: 
   // Everything can be logged by weight too.
   const servings = Object.entries({ ...portions, '100 g': 100 }).map(([label, grams]) => ({
     // Kitchen measures go by their own name: they are the same katori in every food.
-    id: /^1 (katori|bowl|glass|cup)$/.exec(label)?.[1] ?? `${id}:${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    id: label.slice(2) in KITCHEN ? label.slice(2) : `${id}:${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
     label: more.liquid && label === '100 g' ? '100 ml' : label,
     grams,
   }))
@@ -44,6 +42,7 @@ function usda(id: string, name: string, no: number | string, numbers: Numbers, p
 /** Worked out from the grams of what goes in, all listed above it, and what it weighs when it's done. */
 function dish(id: string, name: string, ingredients: Amounts, grams: number, portions: Amounts, also = '', more?: Partial<Food>) {
   const recipe = {
+    typical: true,
     ingredients: Object.entries(ingredients).map(([foodId, g]) => {
       const food = foods.get(foodId)
       if (!food) throw new Error(`"${foodId}" in ${name} isn't listed above it`)

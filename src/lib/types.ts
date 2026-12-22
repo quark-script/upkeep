@@ -164,6 +164,7 @@ export interface Portion {
 export interface Recipe {
   ingredients: Portion[]
   grams: number              // what it all weighs when it's done
+  typical?: boolean          // a built-in one, not how you make it
 }
 
 /** One thing eaten. */

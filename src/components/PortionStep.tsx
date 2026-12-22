@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { useNumberField } from '../hooks/useNumberField'
 import { macrosFor, portionLabel, portionOf } from '../lib/nutrition'
+import { kitchen, type Kitchen } from '../lib/recipe'
 import { times } from '../lib/text'
-import type { Food, FoodEntry, Macros } from '../lib/types'
-import { Btn, fieldClass } from './ui'
+import type { Food, Macros, Portion } from '../lib/types'
+import { Btn, Chip, fieldClass } from './ui'
 import { SheetBody, SheetFooter } from './Sheet'
 
 /** The four numbers, in the order everyone reads them. */
-function MacroRow({ macros }: { macros: Macros }) {
+export function MacroRow({ macros }: { macros: Macros }) {
   const cells: [string, string][] = [
     ['kcal', String(macros.kcal)],
     ['P', `${macros.protein} g`],
@@ -27,41 +28,37 @@ function MacroRow({ macros }: { macros: Macros }) {
 }
 
 /** Where a food's numbers are from, so you can tell how well they fit yours. */
-export function Source({ food: { basis, recipe, liquid } }: { food: Food }) {
+export function Source({ food: { basis, recipe, liquid }, onCook }: {
+  food: Food
+  /** Opens the recipe, to change it to yours. */
+  onCook?: () => void
+}) {
   if (!basis && !recipe) return null
   return (
     <p className="font-sans text-[11.5px] text-text-faint leading-[16px]">
       {recipe
-        ? `Typical recipe: ${recipe.ingredients.map(i => `${i.name} ${portionLabel(i)}`).join(', ')}. Makes ${recipe.grams} ${liquid ? 'ml' : 'g'}.`
+        ? `${recipe.typical ? 'Typical' : 'Your'} recipe: ${recipe.ingredients.map(i => `${i.name} ${portionLabel(i)}`).join(', ')}. Makes ${recipe.grams} ${liquid ? 'ml' : 'g'}. `
         : `${basis}.`}
+      {recipe && onCook && (
+        <button
+          onClick={onCook}
+          className="relative after:absolute after:-inset-2.5 p-0 bg-transparent border-none text-text-dim underline underline-offset-2 cursor-pointer"
+        >
+          {recipe.typical ? 'Make it yours' : 'Change it'}
+        </button>
+      )}
     </p>
   )
 }
 
-function Chip({ on, onClick, className = 'px-3', children }: {
-  on: boolean; onClick: () => void; className?: string; children: ReactNode
-}) {
-  return (
-    <button
-      onClick={onClick}
-      aria-pressed={on}
-      className={`${className} py-2.5 rounded-pill border font-mono text-[12px] tracking-[0.02em] font-medium cursor-pointer transition-colors ${
-        on ? 'bg-[var(--color-accent-soft)] border-accent text-accent'
-           : 'bg-transparent border-[var(--color-panel-border)] text-text-dim'
-      }`}
-    >
-      {children}
-    </button>
-  )
-}
-
 /** The inside of a sheet for how much of a food. It starts at the entry's portion. */
-export function PortionStep({ food, entry, action, onSave, onBack, children }: {
+export function PortionStep<T extends Portion>({ food, entry, action, onSave, onCook, onBack, children }: {
   food: Food
-  entry: FoodEntry
+  entry: T
   /** What the button does, before its calories: "Add" or "Save". */
   action: string
-  onSave: (entry: FoodEntry) => void
+  onSave: (entry: T) => void
+  onCook?: () => void
   onBack?: () => void
   /** Whatever else there is to choose, below the amount. */
   children?: ReactNode
@@ -70,6 +67,8 @@ export function PortionStep({ food, entry, action, onSave, onBack, children }: {
   const serving = food.servings.find(s => s.id === servingId)
   const unit = food.liquid ? 'ml' : 'g'
   const { grams, macros } = macrosFor(food, servingId, qty)
+  // How big a katori is taken to be decides more than anything else here.
+  const size = serving && food.source === 'seed' && !food.liquid && kitchen()[serving.id as keyof Kitchen]
 
   const setQty = (n: number) => setPortion({ servingId, qty: Math.round(n * 100) / 100 })
   const typed = useNumberField(qty, n => { if (n > 0) setQty(n) })
@@ -90,7 +89,7 @@ export function PortionStep({ food, entry, action, onSave, onBack, children }: {
 
         <div className="flex flex-col gap-2">
           <MacroRow macros={macros} />
-          <Source food={food} />
+          <Source food={food} onCook={onCook} />
         </div>
 
         <div className="flex flex-wrap gap-1.5">
@@ -110,7 +109,8 @@ export function PortionStep({ food, entry, action, onSave, onBack, children }: {
             <input {...typed} aria-label="Amount" className={`${fieldClass} w-[76px] px-2 font-mono text-center`} />
           </div>
           <p className="font-sans text-[12px] text-text-dim text-center mt-2.5">
-            {serving && serving.grams !== grams ? `${times(serving.label, qty)} · ` : ''}{grams} {unit}
+            {serving && (size || serving.grams !== grams) && `${times(serving.label, qty)}${size ? ` of ${size} ml` : ''} · `}
+            {grams} {unit}
           </p>
         </div>
 
