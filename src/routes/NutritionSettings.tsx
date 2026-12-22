@@ -6,8 +6,9 @@ import {
 import { useFoods } from '../hooks/useFoods'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { useNumberField } from '../hooks/useNumberField'
+import { useTargets } from '../hooks/useTargets'
 import {
-  targets, setTargets, clearTargets, saveFood, deleteFood, clearFoodPrefs, hasFoodPrefs,
+  setTargets, clearTargets, saveFood, deleteFood, clearFoodPrefs, hasFoodPrefs,
 } from '../lib/nutrition'
 import { KITCHEN, type Kitchen } from '../lib/recipe'
 import { searchFoods } from '../lib/search'
@@ -45,6 +46,7 @@ function TargetEditor({ saved, onSave, onClear }: {
   onSave: (targets: MacroTargets) => void
   onClear: () => void
 }) {
+  const navigate = useNavigate()
   const [typed, setTyped] = useState<Partial<Record<keyof MacroTargets, string>>>({})
   const text = (key: keyof MacroTargets) => typed[key] ?? saved?.[key].toString() ?? ''
   const whole = (key: keyof MacroTargets) => Math.round(toNumber(text(key)) ?? NaN)
@@ -56,7 +58,11 @@ function TargetEditor({ saved, onSave, onClear }: {
       <SectionLabel>Daily targets</SectionLabel>
       <Card>
         <p className="font-sans text-[12.5px] text-text-dim leading-[18px] mb-4">
-          Enter targets that fit your own plan. Upkeep will not estimate them for you.
+          Enter your own, or use a suggestion. It takes four to six weeks of food and weight to work
+          out <button
+            onClick={() => navigate('/progress', { state: { tab: 'food' } })}
+            className="bg-transparent border-none p-0 underline underline-offset-2 cursor-pointer"
+          >what you burn</button>.
         </p>
         <div className="flex flex-col gap-3.5">
           {TARGET_FIELDS.map(({ key, label, unit }) => (
@@ -127,14 +133,12 @@ function KitchenEditor() {
 export default function NutritionSettings() {
   const navigate = useNavigate()
   const toast = useToast()
-  const [version, setVersion] = useState(0)
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<Food | null>(null)
   const [cooking, setCooking] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<Food | null>(null)
 
-  const bump = () => setVersion(v => v + 1)
-  const t = useMemo(() => targets(), [version])
+  const t = useTargets()
   const all = useFoods()
   const review = all.filter(f => f.needsReview)
 
@@ -146,7 +150,7 @@ export default function NutritionSettings() {
     () => (searching ? searchFoods(query, { limit: 100 }) : all.filter(f => f.source === 'custom' || hasFoodPrefs(f.id))),
     [all, query, searching])
 
-  const put = (value: MacroTargets, message: string) => { setTargets(value); bump(); toast({ message }) }
+  const put = (value: MacroTargets, message: string) => { setTargets(value); toast({ message }) }
 
   // Your own recipe opens as one. Everything else opens as its numbers.
   const edit = (food: Food) => { setEditing(food); setCooking(!!food.recipe && !food.recipe.typical) }
@@ -159,7 +163,6 @@ export default function NutritionSettings() {
 
   const clear = () => {
     clearTargets()
-    bump()
     toast({
       message: 'Targets cleared',
       actionLabel: 'Undo',

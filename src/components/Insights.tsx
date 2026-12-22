@@ -1,19 +1,20 @@
 import { useMemo } from 'react'
 import { differenceInCalendarDays, format, startOfWeek } from 'date-fns'
 import { Apple, Trophy } from 'lucide-react'
+import { useTargets } from '../hooks/useTargets'
 import { COMPOUND_IDS, MUSCLE_LABELS } from '../lib/data'
 import { exerciseById } from '../lib/library'
 import { lastDays, parseKey } from '../lib/date'
 import { useLogDate } from '../lib/dateContext'
-import { change, readings, TAPE_FIELDS, type MeasureKey } from '../lib/measurements'
+import { change, readings, TAPE_FIELDS, weightTrend, type MeasureKey } from '../lib/measurements'
 import { KEYS, readJSON } from '../lib/storage'
-import { dayMacros, isFullDay, targets } from '../lib/nutrition'
+import { dayMacros, isFullDay, kcalStatus } from '../lib/nutrition'
 import {
   bestE1RM, exerciseName, finished, formatScore, latestBodyWeightKg, logUnit, prEvents,
 } from '../lib/stats'
 import { count, signed } from '../lib/text'
 import type { Session, MeasurementEntry, Macros, MuscleGroup } from '../lib/types'
-import { Card, SectionLabel, Pill, Divider, EmptyState, Sparkline, TrendLine } from './ui'
+import { Card, SectionLabel, Pill, Divider, EmptyState, Meter, Sparkline, TrendLine } from './ui'
 
 // ─── Body transformation story ──────────────────────────────────────────────────
 
@@ -313,7 +314,7 @@ function CalorieChart({ kcal, faded, target, weights }: {
             width={`${day * 0.7}%`}
             height={`${h}%`}
             rx={1}
-            className={target !== null && v >= target ? 'fill-success' : 'fill-accent'}
+            className={{ under: 'fill-accent', hit: 'fill-success', over: 'fill-warn' }[target === null ? 'under' : kcalStatus(v, target)]}
             opacity={faded[i] ? 0.28 : 0.75}
           />
         )
@@ -325,7 +326,7 @@ function CalorieChart({ kcal, faded, target, weights }: {
         />
       )}
       <g className="text-text-dim">
-        <TrendLine points={weights.flatMap((value, i) => value === null ? [] : [{ x: day * (i + 0.5), value }])} />
+        <TrendLine least={1} points={weights.flatMap((value, i) => value === null ? [] : [{ x: day * (i + 0.5), value }])} />
       </g>
     </svg>
   )
@@ -341,12 +342,11 @@ export function NutritionSection() {
     const full = date !== today && isFullDay(date)
     return { ...eaten, full, half: date !== today && !full && eaten.kcal > 0 }
   }), [days, today])
-  const t = useMemo(() => targets(), [])
+  const t = useTargets()
 
-  // Weight is measured now and then, so each day has the last reading up to it.
   const weights = useMemo(() => {
     const ms = readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
-    return days.map(d => readings(ms.filter(m => m.date <= d), 'weight').at(-1) ?? null)
+    return days.map(d => weightTrend(ms, d))
   }, [days])
 
   const full = series.filter(m => m.full)
@@ -412,18 +412,7 @@ export function NutritionSection() {
 
         <div className="grid grid-cols-3 gap-3">
           {bars.map(b => (
-            <div key={b.label}>
-              <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]">{b.label}</p>
-              <p className="font-mono text-[17px] text-text font-medium tracking-[-0.02em] mt-0.5">
-                {b.value}{b.target !== null && <span className="text-[11px] text-text-dim"> / {b.target} g</span>}
-              </p>
-              <div className="h-[3px] rounded-pill bg-panel-inset overflow-hidden mt-1.5">
-                <div
-                  className={`h-full ${b.target !== null && b.value >= b.target ? 'bg-success' : 'bg-accent'}`}
-                  style={{ width: `${b.target !== null && b.target > 0 ? Math.min(100, (b.value / b.target) * 100) : 0}%` }}
-                />
-              </div>
-            </div>
+            <Meter key={b.label} {...b} unit=" g" />
           ))}
         </div>
       </Card>

@@ -336,8 +336,10 @@ export function buildWeeklyDigest(today = todayKey()): string {
   const ms = byDate(readJSON<MeasurementEntry[]>(KEYS.MEASUREMENTS, []))
   const body = ([['Weight', 'weight', ' kg'], ['Body fat', 'bodyFat', '%'], ['Muscle', 'muscleMass', ' kg']] as const)
     .flatMap(([name, key, unit]) => {
-      const [last, before] = ms.filter(m => reading(m, key)).reverse()
+      const [last, ...earlier] = ms.filter(m => reading(m, key)).reverse()
       if (!last) return []
+      // Against a week before, as from one morning to the next it's only water.
+      const before = earlier.find(m => m.date < lastDays(last.date, 7)[6]) ?? earlier.at(-1)
       const moved = before && ` (${signed(reading(last, key)! - reading(before, key)!)} since ${day(before.date)})`
       return `- ${name}: ${reading(last, key)}${unit} on ${day(last.date)}${moved ?? ''}`
     })

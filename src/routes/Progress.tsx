@@ -1,12 +1,13 @@
 import { Fragment, useMemo, useState } from 'react'
 import { addDays, format, startOfWeek, subWeeks } from 'date-fns'
 import { Scale } from 'lucide-react'
+import { useLocation } from 'react-router'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { KEYS } from '../lib/storage'
 import { dateKey, parseKey } from '../lib/date'
 import { useLogDate } from '../lib/dateContext'
 import {
-  BODY_FIELDS, byDate, change, reading, readings, TAPE_FIELDS, withReadings, type MeasureKey,
+  BODY_FIELDS, byDate, change, putEntry, reading, readings, TAPE_FIELDS, withReadings, type MeasureKey,
 } from '../lib/measurements'
 import { calcStreak, dayTypeFor, monthTally, weekTally } from '../lib/schedule'
 import { finished } from '../lib/stats'
@@ -17,6 +18,7 @@ import {
   Card, Stat, SectionLabel, PageTitle, Btn, Pill, Divider, EmptyState, Field, fieldClass, Sparkline, Tabs,
 } from '../components/ui'
 import { Sheet, SheetBody, SheetFooter } from '../components/Sheet'
+import { BurnSection } from '../components/BurnSection'
 import { MeasureFields } from '../components/MeasureFields'
 import { BodyStory, StrengthSection, MuscleBalance, NutritionSection } from '../components/Insights'
 
@@ -201,15 +203,15 @@ export default function Progress() {
   const [sessions] = useLocalStorage<Session[]>(KEYS.SESSIONS, [])
   const [measurements, setMeasurements] = useLocalStorage<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
   const [measuring, setMeasuring] = useState(false)
-  const [tab, setTab] = useState<Tab>('training')
+  // Another screen can ask for a tab.
+  const [tab, setTab] = useState<Tab>(useLocation().state?.tab ?? 'training')
 
   const weeks  = useMemo(() => trainingWeeks(sessions, today), [sessions, today])
   const days   = (state: DayState) => weeks.flat().filter(d => d.state === state).length
   const streak = calcStreak(sessions, today)
   const ms     = byDate(measurements)
 
-  const put = (entry: MeasurementEntry) =>
-    setMeasurements(prev => byDate([...prev.filter(m => m.date !== entry.date), entry]))
+  const put = (entry: MeasurementEntry) => setMeasurements(prev => putEntry(prev, entry))
 
   const remove = (entry: MeasurementEntry) => {
     setMeasurements(prev => prev.filter(m => m.date !== entry.date))
@@ -259,7 +261,12 @@ export default function Progress() {
           </>
         )}
 
-        {tab === 'food' && <NutritionSection />}
+        {tab === 'food' && (
+          <>
+            <NutritionSection />
+            <BurnSection />
+          </>
+        )}
 
         {tab === 'body' && (ms.length === 0 ? (
           <Card>

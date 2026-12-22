@@ -4,9 +4,10 @@ import { X, Pencil } from 'lucide-react'
 import { useToast } from '../lib/toast'
 import { useFoodDay } from '../hooks/useFoodDay'
 import { useLocalStorage } from '../hooks/useLocalStorage'
+import { useTargets } from '../hooks/useTargets'
 import { KEYS } from '../lib/storage'
 import {
-  groupBySlot, isFullDay, kcalStatus, MEAL_SLOTS, portionLabel, SLOT_LABELS, sumMacros, targets,
+  groupBySlot, isFullDay, kcalStatus, MEAL_SLOTS, portionLabel, SLOT_LABELS, sumMacros,
 } from '../lib/nutrition'
 import type { FoodEntry, MealSlot } from '../lib/types'
 import { AddRow, Card } from './ui'
@@ -79,7 +80,7 @@ export function FoodDay({ date, isToday, label }: { date: string; isToday: boole
   const navigate = useNavigate()
   const toast = useToast()
 
-  const t = useMemo(() => targets(), [])
+  const t = useTargets()
 
   const total  = useMemo(() => sumMacros(entries), [entries])
   const bySlot = useMemo(() => groupBySlot(entries), [entries])

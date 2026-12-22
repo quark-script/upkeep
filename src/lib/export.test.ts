@@ -98,6 +98,14 @@ describe('the weekly digest', () => {
     expect(buildWeeklyDigest(TODAY)).not.toContain('Muscle')
   })
 
+  it('compares a daily weight with the one a week before', () => {
+    const weights = [72.4, 72.1, 72.6, 72, 72.3, 71.9, 72.2, 71.8, 72.1]
+    writeJSON(KEYS.MEASUREMENTS, weights.map((weight, i) => withReadings(`2026-02-0${i + 1}`, { weight })))
+    expect(lines()).toContain('- Weight: 72.1 kg on Feb 9 (0 since Feb 2)')
+    writeJSON(KEYS.MEASUREMENTS, weights.slice(0, 3).map((weight, i) => withReadings(`2026-02-0${i + 1}`, { weight })))
+    expect(lines()).toContain('- Weight: 72.6 kg on Feb 3 (+0.2 since Feb 1)')
+  })
+
   it('tells medicines not due apart from ones taken as needed', () => {
     expect(lines()).toContain('- Omega 3 1 cap · Every day: 1/2 taken')
     expect(lines()).toContain('- Painkiller · As needed: taken on 1 day')

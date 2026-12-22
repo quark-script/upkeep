@@ -75,6 +75,26 @@ What you usually eat at a meal, and how much, comes from the last 30 days of ent
 else is stored for it. A day counts towards averages once it has half of your calorie target, or
 when you say it does (`upkeep:full-days`).
 
+## What you burn
+
+[`src/lib/burn.ts`](../src/lib/burn.ts) works this out from the log alone: the calories of an
+average day, less 7,700 for each kilo a day that a straight line through the weights goes up. It
+uses the last six weeks, or as few as four, and needs three weigh-ins and five full days of food a
+week on average. The result is a range, from how much the weights and calories vary, and it isn't
+shown while that's more than 400 kcal either way.
+
+With made-up people whose burn is known, it's typically 80 kcal off after four weeks and 60 after
+six, and the range holds the true number for at least nine in ten (`burn.test.ts` has a small
+version). That matches [published work](https://pmc.ncbi.nlm.nih.gov/articles/PMC3127505) on daily
+weights, but it hasn't been checked on real people. Two things put it off in a way the range only
+partly covers: food missing from the log, and the first weeks of a diet, when
+[a kilo holds less than 7,700 kcal](https://pubmed.ncbi.nlm.nih.gov/22257646/).
+
+It only ever suggests a target. That's never under 1,200 kcal, the low end of what the
+[US guideline](https://pmc.ncbi.nlm.nih.gov/articles/PMC5819889/table/T4) gives women (for men it's 1,500, and the
+app doesn't know which applies), and there's none at all when the estimate is less than a body burns
+lying still, because then food must be missing.
+
 ## Design
 
 The Vault theme: graphite with an oxblood accent, Newsreader for headings and JetBrains Mono for

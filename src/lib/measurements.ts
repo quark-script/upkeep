@@ -1,3 +1,4 @@
+import { lastDays } from './date'
 import type { MeasurementEntry } from './types'
 
 // An entry has a place for every number, and holds 0 for one that wasn't
@@ -43,6 +44,17 @@ export function readings(ms: MeasurementEntry[], key: MeasureKey): number[] {
   return byDate(ms).flatMap(m => reading(m, key) ?? [])
 }
 
+/**
+ * The average weight of the week up to a date, or the last one before that. A body holds more
+ * water on some days than on others, so its trend shows in the average and not in one morning.
+ */
+export function weightTrend(ms: MeasurementEntry[], date: string): number | null {
+  const upTo = ms.filter(m => m.date <= date)
+  const week = readings(upTo.filter(m => m.date >= lastDays(date, 7)[6]), 'weight')
+  if (week.length > 0) return week.reduce((a, kg) => a + kg, 0) / week.length
+  return readings(upTo, 'weight').at(-1) ?? null
+}
+
 /** From the first reading to the latest. Null until there are two. */
 export function change(values: number[]): number | null {
   return values.length > 1 ? values.at(-1)! - values[0] : null
@@ -55,4 +67,9 @@ export function withReadings(
   const pick = <K extends MeasureKey>(keys: readonly K[]) =>
     Object.fromEntries(keys.map(k => [k, values[k] ?? (saved && reading(saved, k)) ?? 0])) as Record<K, number>
   return { date, ...pick(BODY_KEYS), measurements: pick(TAPE_KEYS) }
+}
+
+/** The entries with this one in place of what its day had. */
+export function putEntry(ms: MeasurementEntry[], entry: MeasurementEntry): MeasurementEntry[] {
+  return byDate([...ms.filter(m => m.date !== entry.date), entry])
 }

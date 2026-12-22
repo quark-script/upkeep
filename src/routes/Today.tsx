@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Moon, AlertTriangle, ArrowRight, Dumbbell, History as HistoryIcon, Settings as SettingsIcon, ChevronRight } from 'lucide-react'
+import {
+  Moon, AlertTriangle, ArrowRight, Check, Dumbbell, History as HistoryIcon, Plus, Settings as SettingsIcon, ChevronRight,
+} from 'lucide-react'
 import { format, startOfWeek, eachDayOfInterval, endOfWeek } from 'date-fns'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import { useOpenDay } from '../hooks/useOpenDay'
@@ -10,7 +12,7 @@ import { doneSets, unfinishedDraft } from '../lib/draft'
 import { useClock, useLogDate } from '../lib/dateContext'
 import { SPLIT, DAY_MUSCLES } from '../lib/data'
 import { planFor } from '../lib/library'
-import { readings } from '../lib/measurements'
+import { reading, readings } from '../lib/measurements'
 import { sumMacros, targets } from '../lib/nutrition'
 import { calcStreak, dayTypeFor, weekTally } from '../lib/schedule'
 import { stalledLift } from '../lib/progression'
@@ -25,6 +27,7 @@ import { Card, Pill, Stat, SectionLabel, Divider, EmptyState } from '../componen
 import { Sheet } from '../components/Sheet'
 import { InstallPrompt } from '../components/InstallPrompt'
 import { RoutineSummary } from '../components/RoutineSummary'
+import { WeighInSheet } from '../components/WeighInSheet'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -48,6 +51,7 @@ export default function Today() {
   const [measurements] = useLocalStorage<MeasurementEntry[]>(KEYS.MEASUREMENTS, [])
   const [profile]      = useLocalStorage<Profile | null>(KEYS.PROFILE, null)
   const [showChange, setShowChange] = useState(false)
+  const [weighing, setWeighing] = useState(false)
   const hello = useClock(greeting)
   const { today: todayStr } = useLogDate()
   const openDay = useOpenDay()
@@ -72,6 +76,7 @@ export default function Today() {
   const start = (type: WorkoutType) => { if (startWorkout(todayStr, type, sessions)) openWorkout(todayStr) }
 
   const bodyWeight = readings(measurements, 'weight').at(-1)
+  const weighed = measurements.some(m => m.date === todayStr && reading(m, 'weight'))
 
   const streak = calcStreak(sessions, todayStr)
 
@@ -209,7 +214,17 @@ export default function Today() {
         <SectionLabel right={`WEEK ${format(today, 'I')}`}>Snapshot</SectionLabel>
         <Card>
           <div className="grid grid-cols-2 gap-x-4 gap-y-5">
-            <Stat label="Body weight" value={bodyWeight != null ? bodyWeight.toFixed(1) : '–'} unit={bodyWeight != null ? 'KG' : ''} />
+            <button onClick={() => setWeighing(true)} className="-m-2 p-2 rounded-card bg-transparent border-none text-left cursor-pointer">
+              <Stat
+                label={<>
+                  Body weight {weighed
+                    ? <Check size={12} strokeWidth={2.2} className="inline mb-0.5 text-success" aria-label="Logged today" />
+                    : <Plus size={12} strokeWidth={2.2} className="inline mb-0.5 text-accent" aria-label="Weigh in" />}
+                </>}
+                value={bodyWeight != null ? bodyWeight.toFixed(1) : '–'}
+                unit={bodyWeight != null ? 'KG' : ''}
+              />
+            </button>
             <Stat label="This week"   value={weekTally(sessions, todayStr)} unit="sessions" />
             <Stat
               label="Calories"
@@ -326,6 +341,8 @@ export default function Today() {
       >
         <HistoryIcon size={13} strokeWidth={1.8} /> View past days
       </button>
+
+      {weighing && <WeighInSheet onClose={() => setWeighing(false)} />}
 
       {/* ── Day override modal ── */}
       {showChange && (

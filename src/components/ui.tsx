@@ -266,7 +266,7 @@ export function SearchField({ value, onChange, placeholder, className = 'bg-pane
 // ─── Stat ──────────────────────────────────────────────────────────────────
 
 interface StatProps {
-  label: string
+  label: React.ReactNode
   value: string | number
   unit?: string
   accent?: boolean
@@ -290,17 +290,48 @@ export function Stat({ label, value, unit, accent }: StatProps) {
   )
 }
 
+// ─── Meter ─────────────────────────────────────────────────────────────────
+
+/** A number, how far it is towards a target, and a thin bar for that. */
+export function Meter({ label, value, target, unit = '' }: {
+  label: string
+  value: number
+  target: number | null
+  unit?: string
+}) {
+  return (
+    <div>
+      <p className="font-mono text-[11px] text-text-dim uppercase tracking-[0.06em]">{label}</p>
+      <p className="font-mono text-[17px] text-text font-medium tracking-[-0.02em] mt-0.5 whitespace-nowrap">
+        {value}{target !== null && <span className="text-[11px] text-text-dim">/{target}{unit}</span>}
+      </p>
+      <div className="h-[3px] rounded-pill bg-panel-inset overflow-hidden mt-1.5">
+        <div
+          className={`h-full ${target !== null && value >= target ? 'bg-success' : 'bg-accent'}`}
+          style={{ width: `${target ? Math.min(100, (value / target) * 100) : 0}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
 // ─── Lines in charts ───────────────────────────────────────────────────────
 
 /**
  * A line over the svg around it, from its lowest value at the bottom to its highest at the top,
  * with the last point marked. `x` is in percent, so it fits any width.
  */
-export function TrendLine({ points, filled }: { points: { x: number; value: number }[]; filled?: boolean }) {
+export function TrendLine({ points, filled, least = 0 }: {
+  points: { x: number; value: number }[]
+  filled?: boolean
+  /** The least it spans from bottom to top, so that next to nothing doesn't look like a lot. */
+  least?: number
+}) {
   if (points.length === 0) return null
-  const min = Math.min(...points.map(p => p.value))
-  const span = Math.max(...points.map(p => p.value)) - min
-  const at = points.map(p => [p.x, span ? (1 - (p.value - min) / span) * 100 : 50])
+  const min = Math.min(...points.map(p => p.value)), max = Math.max(...points.map(p => p.value))
+  const span = Math.max(max - min, least)
+  const low = (min + max - span) / 2
+  const at = points.map(p => [p.x, span ? (1 - (p.value - low) / span) * 100 : 50])
   const line = `M${at.join(' L')}`
   return (
     <>
