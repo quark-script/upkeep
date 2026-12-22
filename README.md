@@ -8,8 +8,9 @@ and syncs it across your devices, through your own Supabase project.
 
 Live at [upkeep.dhanpulse.in](https://upkeep.dhanpulse.in). It works there without an
 account; sign-in on that copy is only for its owner. It counts page views with
-[Vercel Web Analytics](https://vercel.com/docs/analytics): which screen is opened, and the
-country, device and browser it's opened from. No cookies, and never what you log.
+[Vercel Web Analytics](https://vercel.com/docs/analytics/privacy-policy): which screen is
+opened, the site that linked to it, and the rough location, device and browser. No cookies, and
+never what you log.
 
 Built with React, TypeScript, Tailwind CSS and [Supabase](https://supabase.com).
 
